@@ -1,7 +1,7 @@
 name: docs
 
-# The site publishes from the default branch only. The master turns GitHub Pages on once, in the repository settings;
-# until then this workflow fails at the Pages configuration step and nothing else depends on it.
+# The site publishes from the default branch only: a push to master builds and deploys, and a manual run on any branch
+# builds without deploying.
 on:
   push:
     branches: [master]
@@ -35,6 +35,8 @@ jobs:
   deploy:
     name: deploy
     needs: build
+    # The deploy job's own guard: a manual run on another branch builds the site but never publishes it.
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
     runs-on: boxd-public
     timeout-minutes: 15
     environment:
