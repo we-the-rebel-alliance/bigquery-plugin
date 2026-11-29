@@ -1,6 +1,6 @@
 // how-we-work/repository-style.md, as this repository keeps it: the README's sections, the MkDocs site with a page in
-// each of its four sections, and the docs job the required `ci` check needs. A later edit that drops one fails here
-// rather than in the organisation's check.
+// each of its four sections, the docs job the required `ci` check needs, and the Pages deploy held to the default
+// branch. A later edit that drops one fails here rather than in the organisation's check.
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 
@@ -51,5 +51,12 @@ describe("repository style", () => {
     expect(ci).toMatch(/\n {4}needs: docs\n/);
     expect(ci).toContain("mkdocs build --strict");
     expect(ci).toMatch(/runs-on: boxd-public/);
+  });
+
+  test("the Pages deploy is held to a push to the default branch", () => {
+    const docs = read(".github/workflows/docs.yml");
+    const deploy = docs.slice(docs.indexOf("\n  deploy:\n"));
+    expect(deploy).toContain("actions/deploy-pages@");
+    expect(deploy).toMatch(/^ {4}if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/master'$/m);
   });
 });
