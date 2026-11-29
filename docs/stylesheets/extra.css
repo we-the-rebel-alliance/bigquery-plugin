@@ -1,0 +1,5 @@
+/* The Material theme's own spacing is kept; this file holds the one override the site needs. */
+.md-typeset table:not([class]) {
+  display: table;
+  width: 100%;
+}

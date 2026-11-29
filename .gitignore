@@ -6,3 +6,5 @@ reports/
 coverage/
 .bigquery/
 release/
+site/
+.venv/
