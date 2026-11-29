@@ -16,6 +16,16 @@ npm run check
 real-host skill test and the pack check, in that order. The host test loads the built bundle, so `npm run bundle` runs
 before it.
 
+The docs site builds with the same command CI runs:
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
+.venv/bin/mkdocs build --strict
+```
+
+`--strict` fails on a broken link or a page outside the nav. `mkdocs.yml` lists every page in one of its four sections:
+getting started, guides, reference and development.
+
 ## Change a capability
 
 1. Edit `capabilities` in `package.json`: a method, source or action, with its class, operations, accounts and cost.

@@ -1,126 +1,104 @@
-# BigQuery plugin for OpenCode
+# BigQuery plugin
 
-BigQuery over its REST API, as OpenCode tools: list projects, datasets, tables and routines; inspect a table; find a
-column; estimate a query before it runs; run reads under a byte cap; profile a table; save a result to a local file;
-and plan then commit changes. Every alias signs in on its own, so a work and a personal Google account can be used side
-by side.
+[![ci](https://github.com/we-the-rebel-alliance/bigquery-plugin/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/we-the-rebel-alliance/bigquery-plugin/actions/workflows/ci.yml)
+[![docs](https://img.shields.io/badge/docs-mkdocs%20material-blue.svg?logo=materialformkdocs&logoColor=white)](https://we-the-rebel-alliance.github.io/bigquery-plugin/)
+[![release](https://img.shields.io/github/v/release/we-the-rebel-alliance/bigquery-plugin?logo=github)](https://github.com/we-the-rebel-alliance/bigquery-plugin/releases/latest)
+[![licence: MIT](https://img.shields.io/badge/licence-MIT-yellow.svg)](LICENSE)
 
-The plugin is built on [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0: one manifest,
-accounts and access through the contract's modules, and one `register` call for every method.
+BigQuery's REST API as OpenCode tools, for anyone who asks an agent a question of their warehouse and must know what it
+costs before it runs: projects, datasets, tables and routines; a table's schema and a sample; `INFORMATION_SCHEMA`
+search; free dry runs; capped SELECT and ASSERT reads; a profile aggregate; a result saved to a local file; and
+plan-then-commit changes. Every account alias signs in on its own, so a work and a personal Google account can be used
+side by side.
 
-Queries bill the person's Google Cloud project. Every job carries a byte cap, and a read the cap cannot bound needs a
-plan the person previews.
+## What it does
 
-Google publishes a managed BigQuery MCP server ([MCP reference](https://cloud.google.com/bigquery/docs/reference/mcp),
-checked 28 November 2026), but this plugin does not build on it. Its `execute_sql` and `execute_sql_readonly` tools
-accept no `maximumBytesBilled`, so a job run through the server would lose the byte cap every job here carries; the
-server advertises one OAuth scope, `https://www.googleapis.com/auth/bigquery`, which permits writes, so a Read sign-in
-could not be enforced by Google; and it has no jobs feed, saved-query snapshot, local export or plan-then-commit flow.
-There is therefore no server to build on for this plugin's job, and the plugin keeps its REST client and its own sign-in.
+- **Finds the data.** Lists projects, datasets, tables and routines, and searches tables and columns through
+  `INFORMATION_SCHEMA`.
+- **Shows a table before a query runs.** Its schema, partitioning, clustering, size, view SQL and a sample of rows.
+- **Prices a query before it runs.** A free dry run reports the bytes it would scan, the money it would bill, and
+  whether the byte cap bounds it.
+- **Runs a read under a cap.** Every job carries a byte cap and a time limit, and the answer says what Google billed.
+- **Saves a large result.** Rows over the inline limit go to a CSV, JSONL or Parquet file instead of the model.
+- **Plans every change.** A planner dry-runs the statement and answers a preview; the commit runs it once, as the
+  account that planned it.
 
-## Install
+## Highlights
 
-The current release is `v0.0.0`; install it with
+- **A cap on every job.** `maxBytesBilled` is 10 GiB by default and `maxBytesCeiling` bounds how far a call may raise
+  it; a read the cap cannot bound needs a person's preview.
+- **Plan, then commit.** Writes, exports, grants, deletes and admin statements each have their own planner and commit
+  method, and a plan expires after 15 minutes.
+- **One sign-in per alias.** `bigquery` serves `default` and `bigquery-<alias>` serves any other, each with its own
+  billing project, location, dataset fence and Read or Read and write level.
+- **A fence and a budget.** A dataset allow and deny list, a daily or per-session budget counted from what Google
+  billed, and an access level the person sets.
+- **No runtime dependencies.** `dist/index.js` is one self-contained bundle, and the plugin needs no `bq` binary.
+- **Untrusted data stays data.** Rows, names, descriptions and Google's error text never become an instruction.
+
+## 30-second start
 
 ```sh
+# 1. Install (OpenCode >=2.4.1 <2.5.0)
 opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.0
+
+# 2. Name the billing project in opencode.json
+#    { "plugins": [ { "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.0",
+#                     "options": { "accounts": { "default": { "billingProject": "my-project-1234" } } } } ] }
+
+# 3. Start OpenCode, sign in, then ask
+#    /connect                  choose BigQuery and approve every scope shown
+#    "List the datasets in my-project-1234"
 ```
-
-The plugin needs OpenCode `>=2.4.1 <2.5.0` and has no runtime dependencies: `dist/index.js` is one self-contained bundle.
-
-## Sign in
-
-1. Create a Google Cloud project with the BigQuery API enabled, or use one you already have.
-2. Run `/connect` in OpenCode and choose **BigQuery**. Sign in with Google and approve every scope shown; the BigQuery
-   scope is the one the plugin needs.
-3. Set the account's billing project in the plugin's options, unless every call passes `project`:
-
-```json
-{
-  "plugins": [
-    {
-      "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.0",
-      "options": { "accounts": { "work": { "billingProject": "my-project-1234" } } }
-    }
-  ]
-}
-```
-
-### Several accounts
-
-Each alias in `options.accounts` is its own integration, `bigquery` for `default` and `bigquery-<alias>` for any other:
-
-```json
-{ "accounts": { "work": { "billingProject": "work-project" }, "personal": { "billingProject": "home-project" } } }
-```
-
-Run `/connect` once per alias. Every method that reads or changes BigQuery directly takes `account`; with one account
-it may be left out, with several a missing one is `ACCOUNT_REQUIRED` and its next step lists the aliases. A commit
-takes only `{ planId }` and runs as the account that made its plan. A `token` account reads
-a short-lived access token from an environment variable instead (`"mode": "token", "tokenEnv": "GOOGLE_ACCESS_TOKEN"`).
-
-The sign-in's level is Read or Read and write. Read runs every read and refuses every commit before Google is called;
-only the person can sign in again choosing Read and write. For Google itself to refuse changes, ask an administrator to
-grant BigQuery Job User and Data Viewer, and nothing that can write.
-
-## Options
-
-The common options; [Configuration](docs/configuration.md) has every option and its default.
-
-```json
-{
-  "options": {
-    "access": "ask-changes",
-    "accounts": { "work": { "billingProject": "work-project-1234", "location": "EU" } },
-    "maxBytesBilled": "10GiB",
-    "maxBytesCeiling": "100GiB",
-    "budget": { "daily": "200GiB", "action": "refuse" },
-    "savedQueries": { "revenue_today": { "sql": "SELECT order_date, SUM(total) AS revenue FROM `work-project-1234.analytics.orders` GROUP BY order_date", "maxBytes": "1GiB" } }
-  }
-}
-```
-
-- `access`: `all`, `ask-changes` or `read-only`.
-- `accounts`: one profile per alias, with its `billingProject`, `location`, `level`, `datasets` fence and `scopes`.
-- `maxBytesBilled` / `maxBytesCeiling`: the default byte cap on a job and the most a call may raise it to.
-- `budget`: a daily or per-session spend limit, counted from what Google actually billed (`refuse` or `warn`).
-- `savedQueries`: the saved queries the `bigquery.saved` source may run.
-- `allowUntestedHost`: start on an OpenCode release outside the tested range; a supported host never needs it.
-
-## Access
-
-The plugin's `access` option is the person's ceiling: `all` (the default) runs every method, `ask-changes` asks before
-each change, `read-only` runs reads and turns changes off. A method's own effect can only narrow that. The generated
-rules go into every agent; an agent that lacks them is named in `status`.
-
-Writes are plan, then commit: a planner dry-runs the statement and answers a preview and a `planId`; the commit method
-takes only `{ planId }`, re-checks the statement and runs it once, as the account that planned it.
-
-## Troubleshooting
-
-- **The tools are missing.** The plugin refused the host (`HOST_UNTESTED`) or failed to load: run `npx plugin-kit check`
-  in a checkout and read `status`; on a supported OpenCode `>=2.4.1 <2.5.0` it starts.
-- **`NEEDS_SIGN_IN`.** Run `/connect` and choose the account the next step names; a `token` account needs its environment
-  variable set.
-- **`ACCOUNT_REQUIRED` / `ACCOUNT_UNKNOWN`.** Pass `account` with one of the aliases the next step lists.
-- **`BUDGET_EXCEEDED`.** Narrow the query, or raise `maxBytes` up to `maxBytesCeiling`, or the budget.
-- **A read is refused and names `plan_query`.** The byte cap cannot bound it: plan it with `plan_query`, show the
-  preview, then commit with `run_query`.
-- **`PLAN_INVALID` / `PLAN_USED`.** A plan commits once and expires after 15 minutes: plan again.
-- **`PERMISSION_DENIED`.** The account, the dataset fence or the person's rules refuse it. Do not widen it yourself.
 
 ## Documentation
 
-- [Capabilities](docs/capabilities.md): every method, source and bus event, with what it does.
-- [Configuration](docs/configuration.md): every option and its default.
-- [Accounts](docs/accounts.md): the sign-in mechanism, profiles and per-alias calls.
-- [Automations](docs/automations.md): a timer that reads new jobs through `events_list`.
-- [Architecture](docs/architecture.md): layers, the provider client and what is cached.
-- [Security](docs/security.md): what leaves the machine, the scopes, redaction and the plan flow.
-- [AGENTS.md](AGENTS.md): the guide for an agent working in this repository.
-- [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract): the contract and the plugin standard.
+- **Getting started:** [installation](docs/getting-started/installation.md), [quick start](docs/getting-started/quickstart.md), [accounts](docs/accounts.md).
+- **Guides:** [keeping the bill small](docs/guides/cost.md), [automations](docs/automations.md), [troubleshooting](docs/guides/troubleshooting.md).
+- **Reference:** [capabilities](docs/capabilities.md), [configuration](docs/configuration.md).
+- **Development:** [architecture](docs/development/architecture.md), [security](docs/development/security.md), [checks and CI](docs/development/checks.md).
 
-## Capabilities
+The rendered site is <https://we-the-rebel-alliance.github.io/bigquery-plugin/>.
+
+## Development
+
+Node.js 24 and npm; there are no runtime dependencies.
+
+```sh
+npm ci --ignore-scripts   # development tooling only
+npm run check             # every stage CI runs, in order
+npm test                  # the unit tests and the real-host skill test
+```
+
+`npm run check` runs biome, actionlint, the typecheck, the bundle, the unit tests, the generated-docs check,
+`plugin-kit check` and the pack check. `dist/index.js` is committed, so run `npm run bundle` and commit the result when
+the source moves.
+
+The docs site builds with the same command CI runs:
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
+.venv/bin/mkdocs build --strict
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full loop, and [AGENTS.md](AGENTS.md) for an agent working here.
+
+## Release
+
+The owner cuts a release on `master` with `npx plugin-kit release <version>`, which tags `v<version>`. The tag runs
+`.github/workflows/release.yml`: it checks the tag against `package.json`, runs the gate, and publishes a GitHub Release
+with the packed tarball, the conformance report and `SHA256SUMS`. Releases are not published to npm; a consumer pins
+the tag, as `github:we-the-rebel-alliance/bigquery-plugin#v0.0.0` does.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE); [NOTICE](NOTICE) lists the code bundled into `dist/`.
+
+## Reference
+
+The plugin's declared surface, generated from the manifest.
+
+### Capabilities
 
 <!-- generated:capabilities -->
 ### Methods
@@ -171,7 +149,7 @@ None.
 `rpc.bigquery.changed`
 <!-- /generated:capabilities -->
 
-## Errors
+### Errors
 
 Every failure reads `CODE: What happened. Next step: What to do.` A status and a probe answer never carry a credential;
 a reason is redacted and cut to one line.
@@ -201,7 +179,3 @@ a reason is redacted and cut to one line.
 | `OPTIONS_INVALID` | the plugin's options do not match their schema |
 | `UNAVAILABLE` | the provider could not be reached |
 <!-- /generated:errors -->
-
-## Licence
-
-MIT. See [LICENSE](LICENSE); [NOTICE](NOTICE) lists the code bundled into `dist/`.

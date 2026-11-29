@@ -214,7 +214,7 @@ export async function refreshAccessToken(input: {
  * `invalid_grant`, `invalid_client` or `unauthorized_client` is an ordinary refusal, not proof of a device binding
  * (Google's page: "Other failures might return invalid_grant").
  *
- * The exact code of Google's 400 for a bound token's missing proof is recorded in docs/architecture.md's known limits;
+ * The exact code of Google's 400 for a bound token's missing proof is recorded in docs/development/architecture.md's known limits;
  * any invalid_grant here is a sign-in need.
  */
 export async function probeBinding(input: {
@@ -500,7 +500,7 @@ export function classify(failure: TokenFailure, what: "exchange" | "refresh"): B
 /**
  * `invalid_grant` with a reauthentication subtype, which is how a Workspace Cloud session limit answers (design §3.2, M8).
  *
- * The exact subtype, description and hours a Cloud session limit states are in docs/architecture.md's known limits;
+ * The exact subtype, description and hours a Cloud session limit states are in docs/development/architecture.md's known limits;
  * any reauthentication subtype is treated as a sign-in need.
  */
 function isReauthentication(failure: TokenFailure): boolean {

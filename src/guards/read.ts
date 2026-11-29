@@ -502,7 +502,7 @@ export function saveNext(job: { readonly project: string; readonly jobId: string
  * Why the run differs from its dry run, or undefined.
  *
  * Whether a query's `referencedTables` already lists a view's base tables and a routine body's tables is a known limit in
- * docs/architecture.md; expansion does not depend on it, because it dry-runs each body itself.
+ * docs/development/architecture.md; expansion does not depend on it, because it dry-runs each body itself.
  */
 function driftOf(prepared: PreparedRead, status: JobStatus): string | undefined {
   if (status.statementType !== undefined && status.statementType !== prepared.statementType) {

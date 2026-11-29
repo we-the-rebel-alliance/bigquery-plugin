@@ -135,7 +135,7 @@ export class RowPolicyProber {
    * 3. `tabledata.list` with no rows, which needs the `TRUE` filter on a row-secured table.
    *
    * The port has no filter argument. Whether Google refuses `maxResults: 0` on a row-secured table without the filter —
-   * a refusal is what C reads as row-secured — or answers it is a known limit in docs/architecture.md; when it answers,
+   * a refusal is what C reads as row-secured — or answers it is a known limit in docs/development/architecture.md; when it answers,
    * the dry-run signal decides.
    */
   private async tabledata(facts: TableFacts, readable: readonly SchemaField[]): Promise<RowVerdict> {

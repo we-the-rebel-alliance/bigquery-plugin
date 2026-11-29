@@ -63,4 +63,4 @@ credential; the device key stays under that folder until it is deleted, and a ne
 
 ## Reporting a problem
 
-See [SECURITY.md](../SECURITY.md).
+See [SECURITY.md](https://github.com/we-the-rebel-alliance/bigquery-plugin/blob/master/SECURITY.md).
