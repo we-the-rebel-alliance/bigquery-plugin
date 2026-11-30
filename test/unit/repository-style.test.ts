@@ -7,8 +7,19 @@ import { describe, expect, test } from "vitest";
 const REPO = new URL("../../", import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, REPO), "utf8");
 
-const SECTIONS = ["What it does", "Highlights", "30-second start", "Documentation", "Development", "Release", "Licence"];
+const SECTIONS = ["What it does", "Contract", "Highlights", "30-second start", "Documentation", "Development", "Release", "Licence"];
+const CONTRACT = ["For", "Not for", "Publishes", "Consumes", "Run by"];
 const NAV = ["Getting started:", "Guides:", "Reference:", "Development:"];
+
+/** The five labelled lines of a `## Contract` section, in the standard's order, with their text. */
+function contract(text: string): { label: string; text: string }[] {
+  const section = text.match(/^#{1,6}\s+Contract\s*$([\s\S]*?)(?=^#{1,6}\s|\Z)/m);
+  if (section === null) return [];
+  return CONTRACT.map((label) => {
+    const line = section[1]!.match(new RegExp(`^\\s*[-*]\\s+\\*\\*${label}:\\*\\*(.*)$`, "m"));
+    return { label, text: line?.[1]?.trim() ?? "" };
+  });
+}
 
 describe("repository style", () => {
   test("the README carries the standard's sections, in order", () => {
@@ -21,6 +32,17 @@ describe("repository style", () => {
       .map((head) => SECTIONS.find((section) => head.startsWith(section.toLowerCase())))
       .filter((section): section is string => section !== undefined);
     expect(found).toEqual(SECTIONS);
+  });
+
+  test("the README and the docs page carry the contract's five lines, in order", () => {
+    const readme = contract(read("README.md"));
+    expect(readme.map((line) => line.label)).toEqual(CONTRACT);
+    for (const line of readme) expect(line.text, line.label).not.toBe("");
+    expect(existsSync(new URL("docs/reference/contract.md", REPO))).toBe(true);
+    const page = contract(read("docs/reference/contract.md"));
+    expect(page.map((line) => line.label)).toEqual(CONTRACT);
+    for (const line of page) expect(line.text, line.label).not.toBe("");
+    expect(read("mkdocs.yml")).toContain("- Contract: reference/contract.md");
   });
 
   test("the docs site is Material, with a page in each of the four sections", () => {
