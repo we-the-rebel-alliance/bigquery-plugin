@@ -23,6 +23,21 @@ side by side.
 - **Plans every change.** A planner dry-runs the statement and answers a preview; the commit runs it once, as the
   account that planned it.
 
+## Contract
+
+- **For:** anyone who asks an OpenCode agent a question about their BigQuery warehouse and must know what it costs
+  before it runs: projects, datasets, tables and routines, capped reads, saved results and plan-then-commit changes.
+- **Not for:** the contract between a plugin and its host (`plugin-contract` holds that); Google Workspace
+  (`gws-plugin` holds that) or the rest of Google Cloud; or a BigQuery client for other software to import. This
+  repository is BigQuery's methods for OpenCode alone.
+- **Publishes:** a GitHub Release for each `v<version>` tag with the packed plugin tarball (manifest capabilities
+  version 1, on plugin-contract v0), its conformance report (plugin-contract v0) and `SHA256SUMS`; nothing to npm.
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.0.0, pinned in `package-lock.json` at commit
+  `f7f0e011f6c036766e721ead9d4d902587e04c44`; OpenCode's `@opencode/plugin` 2.4.1 host API; and Google's BigQuery
+  REST API v2 with OAuth 2.0, which carry no version pin.
+- **Run by:** the OpenCode hosts that install it, a person's OpenCode from the release tag; `deploy` does not run it,
+  and no hosted fleet pins it.
+
 ## Highlights
 
 - **A cap on every job.** `maxBytesBilled` is 10 GiB by default and `maxBytesCeiling` bounds how far a call may raise
@@ -55,7 +70,7 @@ opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.0
 
 - **Getting started:** [installation](docs/getting-started/installation.md), [quick start](docs/getting-started/quickstart.md), [accounts](docs/accounts.md).
 - **Guides:** [keeping the bill small](docs/guides/cost.md), [automations](docs/automations.md), [troubleshooting](docs/guides/troubleshooting.md).
-- **Reference:** [capabilities](docs/capabilities.md), [configuration](docs/configuration.md).
+- **Reference:** [contract](docs/reference/contract.md), [capabilities](docs/capabilities.md), [configuration](docs/configuration.md).
 - **Development:** [architecture](docs/development/architecture.md), [security](docs/development/security.md), [checks and CI](docs/development/checks.md).
 
 The rendered site is <https://we-the-rebel-alliance.github.io/bigquery-plugin/>.
