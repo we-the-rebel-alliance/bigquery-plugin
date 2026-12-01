@@ -137,6 +137,28 @@ describe("repository style", () => {
     expect(ci).toMatch(/runs-on: boxd-public/);
   });
 
+  // A single failed request for the actionlint release failed a whole check with no code at fault, so every workflow
+  // that downloads it retries a transient error. The checksum check that follows, and the pinned version, stay as they
+  // are.
+  test("every actionlint download retries, so one failed request does not fail the check", () => {
+    const retry = ["--retry 5", "--retry-delay 5", "--retry-all-errors", "--connect-timeout 20"];
+    const downloads = readdirSync(new URL(".github/workflows/", REPO))
+      .filter((name) => name.endsWith(".yml"))
+      .flatMap((name) => {
+        const path = `.github/workflows/${name}`;
+        return stepScripts(path)
+          .flatMap((script) => script.split("\n"))
+          .map((line) => line.trim())
+          .filter((line) => /^curl\b/.test(line) && line.includes("actionlint_"))
+          .map((line) => ({ path, line }));
+      });
+    expect(downloads.length, "no workflow downloads actionlint with curl").toBeGreaterThan(0);
+    const missing = downloads
+      .filter(({ line }) => !retry.every((flag) => line.includes(flag)))
+      .map(({ path, line }) => `${path}: ${line}`);
+    expect(missing, "an actionlint download does not retry a transient error").toEqual([]);
+  });
+
   test("the Pages deploy is held to a push to the default branch", () => {
     const docs = read(".github/workflows/docs.yml");
     const deploy = docs.slice(docs.indexOf("\n  deploy:\n"));
