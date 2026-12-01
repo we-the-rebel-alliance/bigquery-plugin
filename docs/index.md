@@ -26,3 +26,4 @@ accounts and access through the contract's modules, and one `register` call for 
 | [Architecture](development/architecture.md) | layers, the provider client and what is cached |
 | [Security](development/security.md) | what leaves the machine, the scopes and the plan flow |
 | [Checks and CI](development/checks.md) | the stages CI runs and the docs build |
+| [Release](development/release.md) | what a Release carries and how its sums are checked |
