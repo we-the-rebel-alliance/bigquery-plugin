@@ -8,6 +8,7 @@ import { type AccountProfile, accountsOf } from "@we-the-rebel-alliance/plugin-c
 import type { Bus } from "@we-the-rebel-alliance/plugin-contract/bus"
 import type { Manifest } from "@we-the-rebel-alliance/plugin-contract/manifest"
 import { createAuthPort } from "../../src/auth/index.js"
+import { BigQueryError } from "../../src/domain/errors.js"
 import { createHandlers } from "../../src/handlers/index.js"
 import { manifest as installed, version } from "../../src/manifest.js"
 import { loadOptions, type Options } from "../../src/options.js"
@@ -26,7 +27,7 @@ class TestAuth implements AuthPort {
     this.signedIn = new Set(aliases)
   }
   private check(alias: string): void {
-    if (!this.signedIn.has(alias)) throw Object.assign(new Error(`NEEDS_SIGN_IN: ${alias} is not signed in. Next step: sign in again.`), { code: "AUTH_REQUIRED", detail: `${alias} is not signed in`, next: "Sign in again." })
+    if (!this.signedIn.has(alias)) throw new BigQueryError("AUTH_REQUIRED", `${alias} is not signed in`, "Sign in again.")
   }
   async token(alias: string): Promise<{ token: string; expiresAt: number; scopes: readonly string[] }> {
     this.check(alias)

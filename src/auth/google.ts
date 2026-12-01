@@ -17,6 +17,7 @@
 
 import { timingSafeEqual } from "node:crypto"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
+import { signInPage } from "@we-the-rebel-alliance/plugin-contract/accounts"
 import { BigQueryError } from "../domain/errors.js"
 import type { Level } from "../domain/levels.js"
 import { GOOGLE_AUTHORIZE, GOOGLE_TOKEN_INFO_URL, GOOGLE_TOKEN_URL } from "../provider/endpoints.js"
@@ -321,33 +322,33 @@ export async function authorizeGoogle(input: {
   const handle = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     try {
       if (request.method !== "GET") {
-        respond(response, 405, "Method not allowed", "<p>Use the sign-in link from OpenCode.</p>")
+        respond(response, 405, "Method not allowed", "Use the sign-in link from OpenCode.")
         return
       }
       const url = new URL(request.url ?? "/", "http://127.0.0.1")
       if (!input.redirect.paths.includes(url.pathname)) {
-        respond(response, 404, "Not found", "<p>This is not the OAuth callback.</p>")
+        respond(response, 404, "Not found", "This is not the OAuth callback.")
         return
       }
       if (finished) {
-        respond(response, 409, "Sign-in already finished", "<p>This sign-in attempt has already completed.</p>")
+        respond(response, 409, "Sign-in already finished", "This sign-in attempt has already completed.")
         return
       }
       const returnedState = url.searchParams.get("state") ?? ""
       const oauthError = url.searchParams.get("error")
       const code = url.searchParams.get("code")
       if (!returnedState && !oauthError && !code) {
-        respond(response, 400, "Waiting for Google sign-in", "<p>Open the sign-in link from OpenCode.</p>")
+        respond(response, 400, "Waiting for Google sign-in", "Open the sign-in link from OpenCode.")
         return
       }
       if (!stateMatches(returnedState, state)) {
-        respond(response, 400, "Sign-in failed", "<p>The OAuth state did not match. Start the sign-in again.</p>")
+        respond(response, 400, "Sign-in failed", "The OAuth state did not match. Start the sign-in again.")
         await finish(new BigQueryError("AUTH_REQUIRED", "The Google sign-in's state did not match", "Run /connect and choose BigQuery again."))
         return
       }
       if (oauthError) {
         const safe = /^[A-Za-z0-9_.-]{1,80}$/.test(oauthError) ? oauthError : "authorization failed"
-        respond(response, 400, "Sign-in failed", `<p>Google returned: ${escapeHtml(safe)}.</p>`)
+        respond(response, 400, "Sign-in failed", `Google returned: ${safe}.`)
         await finish(
           new BigQueryError(
             "AUTH_REQUIRED",
@@ -358,12 +359,12 @@ export async function authorizeGoogle(input: {
         return
       }
       if (!code) {
-        respond(response, 400, "Sign-in failed", "<p>The callback did not include an authorization code.</p>")
+        respond(response, 400, "Sign-in failed", "The callback did not include an authorization code.")
         await finish(new BigQueryError("AUTH_REQUIRED", "The Google callback carried no authorization code", "Run /connect and choose BigQuery again."))
         return
       }
       if (processing) {
-        respond(response, 409, "Sign-in in progress", "<p>This sign-in attempt is already being completed.</p>")
+        respond(response, 409, "Sign-in in progress", "This sign-in attempt is already being completed.")
         return
       }
       processing = true
@@ -377,7 +378,7 @@ export async function authorizeGoogle(input: {
           )
         }
         const binding = await probeBinding({ refreshToken: exchanged.tokens.refresh, client: input.client, fetch, now })
-        if (!finished) respond(response, 200, "Google Cloud (BigQuery) connected", "<p>Authentication is complete. You can close this window.</p>")
+        if (!finished) respond(response, 200, "Google Cloud (BigQuery) connected", "Authentication is complete. You can close this window.")
         await finish(undefined, {
           tokens: { ...exchanged.tokens, refresh: exchanged.tokens.refresh },
           key,
@@ -386,12 +387,12 @@ export async function authorizeGoogle(input: {
         })
       } catch (error) {
         if (!finished) {
-          respond(response, 500, "Sign-in failed", "<p>OpenCode could not complete the Google token exchange. Check the terminal for the next step.</p>")
+          respond(response, 500, "Sign-in failed", "OpenCode could not complete the Google token exchange. Check the terminal for the next step.")
         }
         await finish(toError(error))
       }
     } catch {
-      if (!finished) respond(response, 500, "Sign-in failed", "<p>OpenCode could not process the local OAuth callback.</p>")
+      if (!finished) respond(response, 500, "Sign-in failed", "OpenCode could not process the local OAuth callback.")
       await finish(new BigQueryError("AUTH_REQUIRED", "The local OAuth callback could not be processed", "Run /connect and choose BigQuery again."))
     }
   }
@@ -616,14 +617,6 @@ async function closeServer(server: Server): Promise<void> {
   })
 }
 
-function escapeHtml(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;")
-}
-
-function page(title: string, body: string): string {
-  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${escapeHtml(title)}</title><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:16px/1.5 system-ui,sans-serif;background:Canvas;color:CanvasText}main{max-width:34rem;padding:2rem;text-align:center}h1{font-size:1.35rem;margin:0 0 .75rem}p{margin:.5rem 0}</style></head><body><main><h1>${escapeHtml(title)}</h1>${body}</main></body></html>`
-}
-
 function respond(response: ServerResponse, status: number, title: string, body: string): void {
   if (response.writableEnded) return
   response.writeHead(status, {
@@ -634,5 +627,5 @@ function respond(response: ServerResponse, status: number, title: string, body: 
     "X-Content-Type-Options": "nosniff",
     "Referrer-Policy": "no-referrer",
   })
-  response.end(page(title, body))
+  response.end(signInPage({ title, body }))
 }
