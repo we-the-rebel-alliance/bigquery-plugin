@@ -55,10 +55,10 @@ side by side.
 
 ```sh
 # 1. Install (OpenCode >=2.4.1 <2.5.0)
-opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.0
+opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.1
 
 # 2. Name the billing project in opencode.json
-#    { "plugins": [ { "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.0",
+#    { "plugins": [ { "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.1",
 #                     "options": { "accounts": { "default": { "billingProject": "my-project-1234" } } } } ] }
 
 # 3. Start OpenCode, sign in, then ask
@@ -103,7 +103,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full loop, and [AGENTS.md](AGENTS
 The owner cuts a release on `master` with `npx plugin-kit release <version>`, which tags `v<version>`. The tag runs
 `.github/workflows/release.yml`: it checks the tag against `package.json`, runs the gate, and publishes a GitHub Release
 with the packed tarball, the conformance report and `SHA256SUMS`. Releases are not published to npm; a consumer pins
-the tag, as `github:we-the-rebel-alliance/bigquery-plugin#v0.0.0` does.
+the tag, as `github:we-the-rebel-alliance/bigquery-plugin#v0.0.1` does.
 
 ## Licence
 

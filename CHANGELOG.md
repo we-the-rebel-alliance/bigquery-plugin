@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.1 (2026-11-30)
+
+Documentation and CI only: no method, option or behaviour changes.
+
 ## 0.0.0 (2026-11-25)
 
 BigQuery over its REST API as OpenCode methods, on plugin-contract v0.
