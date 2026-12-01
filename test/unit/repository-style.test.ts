@@ -111,6 +111,24 @@ describe("repository style", () => {
     for (const line of lines) expect(line).toContain("==");
   });
 
+  test("every install line pins the package's version, and the changelog names it", () => {
+    const { version } = JSON.parse(read("package.json")) as { version: string };
+    const pages = [
+      "README.md",
+      ...readdirSync(new URL("docs/", REPO), { recursive: true })
+        .map(String)
+        .filter((path) => path.endsWith(".md"))
+        .map((path) => `docs/${path}`),
+    ];
+    const pins = pages.flatMap((path) =>
+      [...read(path).matchAll(/bigquery-plugin#(v\d+\.\d+\.\d+)/g)].map((match) => ({ path, pin: match[1]! })),
+    );
+    expect(pins.length, "no install line pins a release tag").toBeGreaterThan(0);
+    for (const { path, pin } of pins) expect(pin, `${path} pins ${pin}`).toBe(`v${version}`);
+    const heading = read("CHANGELOG.md").match(/^## (\d+\.\d+\.\d+) \(/m);
+    expect(heading?.[1], "the changelog's newest section").toBe(version);
+  });
+
   test("the ci job needs the docs job, which builds the site with --strict on the public runner", () => {
     const ci = read(".github/workflows/ci.yml");
     expect(ci).toMatch(/\n {2}docs:\n/);

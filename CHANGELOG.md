@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.2 (2026-12-01)
+
+Sign-in and account events move to plugin-contract v0.1.1; the methods, options and their answers are unchanged.
+
+- **Sign-in:** every OAuth callback answer is the contract's shared sign-in page, in the deployment's brand.
+- **Events:** `status` records each account's state change with the contract's account telemetry.
+- **Security:** `cross-spawn` 7.1.2 in the lockfile, past GHSA-ghv9-86vm-4v8m. The plugin ships no runtime dependency.
+
 ## 0.0.1 (2026-11-30)
 
 Documentation and CI only: no method, option or behaviour changes.
