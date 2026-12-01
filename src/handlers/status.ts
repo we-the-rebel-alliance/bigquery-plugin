@@ -1,7 +1,7 @@
 // `status`: every alias's state, the host range, the agents the generated access rules miss, and one redacted next step
 // (contract §11). No state is written after `register` returns: the account states come from the auth port, and the
 // unguarded agents from the call, which `register` fills from its own registration.
-import { type AccountStatus, accountStatuses, accountsOf, STATUS_SCHEMA, statusAnswer } from "@we-the-rebel-alliance/plugin-contract/accounts";
+import { type AccountStatus, accountStatuses, accountsOf, createAccountTelemetry, STATUS_SCHEMA, statusAnswer } from "@we-the-rebel-alliance/plugin-contract/accounts";
 import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register";
 import { BigQueryError } from "../domain/errors.js";
 import type { HandlerContext, HandlerDeps } from "./context.js";
@@ -25,6 +25,7 @@ async function signalOf(context: HandlerContext, alias: string): Promise<{ state
 
 /** The status handler, with the instance's values closed over. */
 export function createStatus(deps: HandlerDeps) {
+  const accountEvents = createAccountTelemetry(deps.manifest, { version: deps.version });
   return {
     description: "The plugin's state: every account alias, the host range, the agents its access rules miss, and what to do next.",
     input: { type: "object", properties: {}, additionalProperties: false } as const,
@@ -35,6 +36,7 @@ export function createStatus(deps: HandlerDeps) {
       const profiles = plan.ok ? plan.value.accounts : [];
       const statuses: AccountStatus[] = [];
       for (const profile of profiles) statuses.push(accountStatuses([profile], { [profile.alias]: await signalOf(context, profile.alias) })[0]!);
+      accountEvents.record(statuses);
       // An agent list that cannot be read is `{ ok: false, error }`, never a throw and never a zero; statusAnswer reports
       // it as one more problem and writes an empty list.
       return statusAnswer({
