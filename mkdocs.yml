@@ -114,3 +114,4 @@ nav:
       - Architecture: development/architecture.md
       - Security: development/security.md
       - Checks and CI: development/checks.md
+      - Release: development/release.md

@@ -47,7 +47,9 @@ python3 -m venv .venv
 The required check on `master` is `ci`, so a site that does not build blocks the merge.
 
 `.github/workflows/release.yml` runs on a `v*` tag. It checks the tag against `package.json`, runs the gate, and
-publishes the GitHub Release with the packed tarball, the conformance report and `SHA256SUMS`.
+publishes the GitHub Release with the packed tarball, the conformance report and `SHA256SUMS`. It checks the files
+against `SHA256SUMS` before publishing, and each sum names its file by bare name, so the check also passes in a folder
+a person downloads.
 
 `.github/workflows/docs.yml` builds the site on a push to `master` and publishes it to
 <https://we-the-rebel-alliance.github.io/bigquery-plugin/>.
