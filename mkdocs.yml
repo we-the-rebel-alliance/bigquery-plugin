@@ -2,7 +2,7 @@ site_name: BigQuery plugin
 site_description: BigQuery's REST API as OpenCode tools, with a byte cap on every job and a plan before every change
 site_url: https://we-the-rebel-alliance.github.io/bigquery-plugin/
 repo_url: https://github.com/we-the-rebel-alliance/bigquery-plugin
-repo_name: we-the-rebel-alliance/bigquery-plugin
+repo_name: bigquery-plugin
 edit_uri: edit/master/docs/
 strict: true
 

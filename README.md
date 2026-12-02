@@ -101,9 +101,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full loop, and [AGENTS.md](AGENTS
 ## Release
 
 The owner cuts a release on `master` with `npx plugin-kit release <version>`, which tags `v<version>`. The tag runs
-`.github/workflows/release.yml`: it checks the tag against `package.json`, runs the gate, and publishes a GitHub Release
-with the packed tarball, the conformance report and `SHA256SUMS`. Releases are not published to npm; a consumer pins
-the tag, as `github:we-the-rebel-alliance/bigquery-plugin#v0.0.2` does.
+`.github/workflows/release.yml`: it checks that the tag is on `master` and is `v` followed by the version in
+`package.json`, and publishes a GitHub Release with the packed tarball, the conformance report and `SHA256SUMS`.
+Releases are not published to npm; a consumer pins the tag, as `github:we-the-rebel-alliance/bigquery-plugin#v0.0.2`
+does.
 
 ## Licence
 

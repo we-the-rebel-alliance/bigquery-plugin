@@ -1,11 +1,8 @@
 // how-we-work/repository-style.md, as this repository keeps it: the README's sections, the MkDocs site with a page in
-// each of its four sections, the docs job the required `ci` check needs, the Pages deploy held to the default branch,
-// and a Release whose SHA256SUMS a person can check in the folder they download. A later edit that drops one fails here
-// rather than in the organisation's check.
-import { execFileSync } from "node:child_process";
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+// each of its four sections, the org's reusable workflows behind the required `ci` check, and the clean template
+// baseline: no copy of an organisation default, a private package and a description in house style. A later edit that
+// drops one fails here rather than in the organisation's check.
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { parse } from "yaml";
 
@@ -31,6 +28,12 @@ interface Step {
 }
 interface Job {
   readonly steps?: readonly Step[];
+  readonly uses?: unknown;
+  readonly needs?: unknown;
+  readonly if?: unknown;
+  readonly permissions?: Readonly<Record<string, unknown>>;
+  readonly with?: Readonly<Record<string, unknown>>;
+  readonly "runs-on"?: unknown;
 }
 interface Workflow {
   readonly jobs?: Readonly<Record<string, Job>>;
@@ -38,32 +41,19 @@ interface Workflow {
 
 const workflow = (path: string): Workflow => parse(read(path), { logLevel: "error" }) as Workflow;
 
+const CI = ".github/workflows/ci.yml";
+const DOCS = ".github/workflows/docs.yml";
+const RELEASE = ".github/workflows/release.yml";
+const REUSABLE = "we-the-rebel-alliance/.github/.github/workflows";
+// The commit of we-the-rebel-alliance/.github that was reviewed; every caller pins it.
+const PIN = "494b0603415be54b4028b4c33e4f64b1a3d98266";
+
 /** The `run` scripts of a workflow's steps, in order across its jobs. */
 function stepScripts(path: string): string[] {
   return Object.values(workflow(path).jobs ?? {}).flatMap((job) =>
     (job.steps ?? []).map((step) => (typeof step.run === "string" ? step.run : "")),
   );
 }
-
-/** The first step script and trimmed line that match the pattern, with the script's place in the workflow. */
-function findLine(path: string, pattern: RegExp): { readonly at: number; readonly line: string } | undefined {
-  const scripts = stepScripts(path);
-  for (const [at, script] of scripts.entries()) {
-    for (const line of script.split("\n")) {
-      if (pattern.test(line.trim())) return { at, line: line.trim() };
-    }
-  }
-  return undefined;
-}
-
-/** `findLine`, or a failure naming what the workflow misses. */
-function findLineOrFail(path: string, pattern: RegExp, missing: string): { readonly at: number; readonly line: string } {
-  const found = findLine(path, pattern);
-  if (found === undefined) throw new Error(missing);
-  return found;
-}
-
-const RELEASE = ".github/workflows/release.yml";
 
 describe("repository style", () => {
   test("the README carries the standard's sections, in order", () => {
@@ -129,19 +119,25 @@ describe("repository style", () => {
     expect(heading?.[1], "the changelog's newest section").toBe(version);
   });
 
-  test("the ci job needs the docs job, which builds the site with --strict on the public runner", () => {
-    const ci = read(".github/workflows/ci.yml");
-    expect(ci).toMatch(/\n {2}docs:\n/);
-    expect(ci).toMatch(/\n {4}needs: docs\n/);
-    expect(ci).toContain("mkdocs build --strict");
-    expect(ci).toMatch(/runs-on: boxd-public/);
+  test("the required ci job calls the reusable plugin CI, and needs the pack job the gate leaves out", () => {
+    const ci = read(CI);
+    expect(ci, "ci.yml does not run in the merge queue").toContain("\n  merge_group:\n");
+    expect(ci).toContain("\n  group: ci-${{ github.workflow }}-${{ github.ref }}\n");
+    expect(ci).toContain("\n  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}\n");
+    const jobs = workflow(CI).jobs ?? {};
+    expect(jobs.plugin?.uses, "ci.yml does not call the reusable plugin CI").toBe(
+      `${REUSABLE}/reusable-plugin-ci.yml@${PIN}`,
+    );
+    expect(jobs.plugin?.with).toEqual({ runner: "boxd-public", install: true });
+    expect(jobs.pack?.steps?.map((step) => step.run), "ci.yml does not keep the pack stage").toContain("npm run pack");
+    expect(jobs.ci?.if, "the required ci job must run after a failed job too").toBe("always()");
+    expect(jobs.ci?.needs, "the required ci job does not need both jobs").toEqual(["plugin", "pack"]);
   });
 
-  // A single failed request for the actionlint release failed a whole check with no code at fault, so every workflow
-  // that downloads it retries a transient error. The checksum check that follows, and the pinned version, stay as they
-  // are.
-  test("every actionlint download retries, so one failed request does not fail the check", () => {
-    const retry = ["--retry 5", "--retry-delay 5", "--retry-all-errors", "--connect-timeout 20"];
+  // The reusable workflow downloads actionlint, with a retry on a transient error and the pinned checksum, so no
+  // workflow here carries its own download. The local `npm run check` runs scripts/actionlint.mjs, which pins the same
+  // release and verifies it.
+  test("actionlint is the reusable workflow's job, and the local script pins its release", () => {
     const downloads = readdirSync(new URL(".github/workflows/", REPO))
       .filter((name) => name.endsWith(".yml"))
       .flatMap((name) => {
@@ -150,51 +146,80 @@ describe("repository style", () => {
           .flatMap((script) => script.split("\n"))
           .map((line) => line.trim())
           .filter((line) => /^curl\b/.test(line) && line.includes("actionlint_"))
-          .map((line) => ({ path, line }));
+          .map((line) => `${path}: ${line}`);
       });
-    expect(downloads.length, "no workflow downloads actionlint with curl").toBeGreaterThan(0);
-    const missing = downloads
-      .filter(({ line }) => !retry.every((flag) => line.includes(flag)))
-      .map(({ path, line }) => `${path}: ${line}`);
-    expect(missing, "an actionlint download does not retry a transient error").toEqual([]);
+    expect(downloads, "a workflow downloads actionlint; the pinned reusable workflow owns it").toEqual([]);
+    const script = read("scripts/actionlint.mjs");
+    expect(script).toContain('const VERSION = "1.7.12"');
+    expect(script).toContain('createHash("sha256")');
   });
 
-  test("the Pages deploy is held to a push to the default branch", () => {
-    const docs = read(".github/workflows/docs.yml");
-    const deploy = docs.slice(docs.indexOf("\n  deploy:\n"));
-    expect(deploy).toContain("actions/deploy-pages@");
-    expect(deploy).toMatch(/^ {4}if: github\.event_name == 'push' && github\.ref == 'refs\/heads\/master'$/m);
+  test("every job runs on the org's public runner", () => {
+    for (const path of [CI, DOCS, RELEASE]) {
+      for (const [name, job] of Object.entries(workflow(path).jobs ?? {})) {
+        expect(job["runs-on"] ?? job.with?.runner, `${path}: ${name}`).toBe("boxd-public");
+      }
+    }
   });
 
-  test("the Release's SHA256SUMS names bare files, so sha256sum -c passes on a download", () => {
-    const write = findLineOrFail(RELEASE, /sha256sum\b.*> .*SHA256SUMS\)?$/, "release.yml writes no SHA256SUMS");
-    expect(write.line, "release.yml writes SHA256SUMS with a folder in each name").toBe(
-      "(cd release && sha256sum ./*.tgz ./conformance.json > SHA256SUMS)",
+  test("the docs workflow publishes through the reusable workflow, with the permissions it needs", () => {
+    const docs = read(DOCS);
+    expect(docs).toMatch(/\n {2}push:\n {4}branches:\n {6}- master\n/);
+    expect(docs, "docs.yml cannot be run by hand").toContain("\n  workflow_dispatch:\n");
+    const pages = (workflow(DOCS).jobs ?? {}).pages;
+    expect(pages?.uses, "docs.yml does not call the reusable docs publish workflow").toBe(
+      `${REUSABLE}/reusable-docs-publish.yml@${PIN}`,
     );
-    const check = findLineOrFail(RELEASE, /sha256sum -c SHA256SUMS\)?$/, "release.yml does not check SHA256SUMS");
-    expect(check.line, "release.yml checks SHA256SUMS somewhere else").toBe("(cd release && sha256sum -c SHA256SUMS)");
-    expect(check.at, "release.yml checks SHA256SUMS before it writes them").toBeGreaterThan(write.at);
+    expect(pages?.permissions).toEqual({ pages: "write", "id-token": "write" });
+    expect(pages?.with?.runner).toBe("boxd-public");
+  });
 
-    const directory = mkdtempSync(join(tmpdir(), "release-sums-"));
-    const download = mkdtempSync(join(tmpdir(), "release-download-"));
-    try {
-      mkdirSync(join(directory, "release"));
-      writeFileSync(join(directory, "release", "example-0.0.0.tgz"), "the tarball");
-      writeFileSync(join(directory, "release", "conformance.json"), "{}\n");
-      execFileSync("bash", ["-c", `set -euo pipefail\n${write.line}\n${check.line}`], { cwd: directory, stdio: "pipe" });
-      const sums = readFileSync(join(directory, "release", "SHA256SUMS"), "utf8").trim().split("\n");
-      expect(sums, "SHA256SUMS does not name both release files").toHaveLength(2);
-      for (const line of sums) {
-        const name = line.split(/\s+/).slice(1).join(" ");
-        expect(name, `SHA256SUMS names ${name}, not a file beside it`).toMatch(/^\.\/[^/]+$/);
+  test("the Release calls the reusable plugin release, which names its files by bare name", () => {
+    const release = read(RELEASE);
+    const job = (workflow(RELEASE).jobs ?? {}).release;
+    expect(job?.uses, "release.yml does not call the reusable plugin release").toBe(
+      `${REUSABLE}/reusable-plugin-release.yml@${PIN}`,
+    );
+    expect(job?.permissions, "the calling job cannot create the Release").toEqual({ contents: "write" });
+    expect(job?.with?.runner).toBe("boxd-public");
+    expect(release, "release.yml still writes its own sums").not.toContain("sha256sum");
+    expect(release, "release.yml still works around the contract's URL").not.toContain("insteadOf");
+  });
+
+  test("no organisation default is copied here", () => {
+    for (const path of [".github/ISSUE_TEMPLATE", ".github/PULL_REQUEST_TEMPLATE.md", "SECURITY.md"]) {
+      expect(existsSync(new URL(path, REPO)), `${path} is copied here; it lives in we-the-rebel-alliance/.github`).toBe(
+        false,
+      );
+    }
+    expect(existsSync(new URL(".github/CODEOWNERS", REPO)), "CODEOWNERS is missing").toBe(true);
+  });
+
+  test("the package is private, and its description is in house style", () => {
+    const pkg = JSON.parse(read("package.json")) as { private?: boolean; description?: string };
+    expect(pkg.private, "package.json is not private").toBe(true);
+    const description = pkg.description ?? "";
+    expect(description, "the description is empty").not.toBe("");
+    expect(description.length, "the description is longer than 120 characters").toBeLessThanOrEqual(120);
+    expect(description, "the description ends with a full stop").not.toMatch(/\.$/);
+  });
+
+  test("the site names the repository by its own name, and the guides point at the published standard", () => {
+    expect(read("mkdocs.yml")).toContain("\nrepo_name: bigquery-plugin\n");
+    const agents = read("AGENTS.md");
+    expect(agents).toContain("docs/reference/plugin-standard.md");
+    expect(agents).toContain("docs/reference/contract.md");
+    expect(agents, "AGENTS.md links a page that moved").not.toMatch(/docs\/(?:plugin-standard|contract)\.md/);
+  });
+
+  test("the contract resolves over https, with no workaround", () => {
+    const lock = read("package-lock.json");
+    expect(lock).toContain("git+https://github.com/we-the-rebel-alliance/plugin-contract.git");
+    expect(lock, "the lockfile still resolves the contract over ssh").not.toContain("git+ssh://");
+    for (const path of [".npmrc", CI, RELEASE, DOCS]) {
+      if (existsSync(new URL(path, REPO))) {
+        expect(read(path), `${path} works around the contract's URL`).not.toContain("insteadOf");
       }
-      for (const file of ["example-0.0.0.tgz", "conformance.json", "SHA256SUMS"]) {
-        copyFileSync(join(directory, "release", file), join(download, file));
-      }
-      execFileSync("sha256sum", ["-c", "SHA256SUMS"], { cwd: download, stdio: "pipe" });
-    } finally {
-      rmSync(directory, { recursive: true, force: true });
-      rmSync(download, { recursive: true, force: true });
     }
   });
 });

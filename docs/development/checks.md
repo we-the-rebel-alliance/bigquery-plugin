@@ -38,21 +38,25 @@ python3 -m venv .venv
 
 ## What CI runs
 
-`.github/workflows/ci.yml` has two jobs, both on `boxd-public`:
+`.github/workflows/ci.yml` calls the org's reusable plugin CI, pinned to the reviewed commit of
+`we-the-rebel-alliance/.github`:
 
-1. `docs` installs `docs/requirements.txt` and runs `mkdocs build --strict`.
-2. `ci` needs `docs`, then runs actionlint, the committed-bundle check, `npm run check`, and an install of the plugin
-   from the commit into a real OpenCode 2.4.1.
+1. `plugin` runs `reusable-plugin-ci.yml` on `boxd-public`: `check` (lint, typecheck, the committed bundle, the tests,
+   `plugin-kit check` and the generated-docs check), `docs` (`mkdocs build --strict`), `actionlint`, and `install` (the
+   pushed commit installed into a real OpenCode 2.4.1).
+2. `pack` installs the dependencies and runs `npm run pack`, the one stage of `npm run check` the reusable does not run.
+3. `ci` needs `plugin` and `pack`, and passes only when both passed. A called workflow reports its checks as
+   `plugin / check`, so `ci` is a job of this repository's own workflow: the name the branch rule requires.
 
 The required check on `master` is `ci`, so a site that does not build blocks the merge.
 
-`.github/workflows/release.yml` runs on a `v*` tag. It checks the tag against `package.json`, runs the gate, and
-publishes the GitHub Release with the packed tarball, the conformance report and `SHA256SUMS`. It checks the files
-against `SHA256SUMS` before publishing, and each sum names its file by bare name, so the check also passes in a folder
-a person downloads.
+`.github/workflows/release.yml` calls the org's reusable plugin release on a `v*` tag. It checks that the tag is on
+`master` and is `v` followed by the version in `package.json`, then publishes the GitHub Release from the committed
+`dist/` with the packed tarball, the conformance report and `SHA256SUMS`. It checks the files against `SHA256SUMS`
+before publishing, and each sum names its file by bare name, so the check also passes in a folder a person downloads.
 
-`.github/workflows/docs.yml` builds the site on a push to `master` and publishes it to
-<https://we-the-rebel-alliance.github.io/bigquery-plugin/>.
+`.github/workflows/docs.yml` calls the org's reusable docs publish workflow: it builds the site on a push to `master`
+and publishes it to <https://we-the-rebel-alliance.github.io/bigquery-plugin/>.
 
 See [CONTRIBUTING.md](https://github.com/we-the-rebel-alliance/bigquery-plugin/blob/master/CONTRIBUTING.md) for the
 change loop.
