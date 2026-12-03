@@ -1,7 +1,7 @@
 # Contributing
 
-The plugin follows [the plugin standard](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/plugin-standard.md)
-and [the contract](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/contract.md). Read
+The plugin follows [the plugin standard](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/reference/plugin-standard.md)
+and [the contract](https://github.com/we-the-rebel-alliance/plugin-contract/blob/master/docs/reference/contract.md). Read
 [AGENTS.md](AGENTS.md) before changing anything.
 
 ## Set up
@@ -40,5 +40,5 @@ getting started, guides, reference and development.
 Conventional commits, one change per pull request. `dist/index.js` is committed, so a tag install needs no build:
 regenerate it with `npm run bundle` and commit it; CI runs the bundle and `git diff --exit-code dist/`, so a stale
 bundle fails. The owner cuts `v0.0.x` releases on `master` with `npx plugin-kit release <version>`; the release workflow
-checks the tag against `package.json`, runs the gate, and publishes the GitHub Release with the packed tarball, the
-conformance report and `SHA256SUMS`.
+checks that the tag is on `master` and is `v` followed by the version in `package.json`, and publishes the GitHub
+Release with the packed tarball, the conformance report and `SHA256SUMS`.
