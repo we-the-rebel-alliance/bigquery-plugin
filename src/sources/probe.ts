@@ -14,15 +14,17 @@ import type { SourceDeps } from "./events.js";
 const SOURCES: Readonly<Record<string, string>> = {
   jobs: "jobs",
   saved: "saved",
+  query: "query",
   "bigquery.jobs": "jobs",
   "bigquery.saved": "saved",
+  "bigquery.query": "query",
 };
 
 export async function probeSource(deps: SourceDeps, input: unknown): Promise<ProbeResult> {
   const raw = (input ?? {}) as Record<string, unknown>;
   const named = raw["source"];
   const source = named === undefined ? "jobs" : typeof named === "string" ? SOURCES[named] : undefined;
-  if (source === undefined) throw sourceError("SOURCE_UNKNOWN", `This plugin has no source "${String(named)}"`, "Pass source jobs or source saved.");
+  if (source === undefined) throw sourceError("SOURCE_UNKNOWN", `This plugin has no source "${String(named)}"`, "Pass source jobs, source saved or source query.");
   const identity = await deps.ports.auth.identity(deps.account, deps.signal);
   const email = identity.email;
   const owner = email !== undefined ? { id: `mailto:${email}`, label: email } : { id: `bigquery:account:${deps.account}`, label: `BigQuery account ${deps.account}` };

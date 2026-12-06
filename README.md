@@ -48,6 +48,8 @@ side by side.
   billing project, location, dataset fence and Read or Read and write level.
 - **A fence and a budget.** A dataset allow and deny list, a daily or per-session budget counted from what Google
   billed, and an access level the person sets.
+- **Two snapshot sources.** `bigquery.saved` reads SQL the plugin's options name; `bigquery.query` reads SQL the app
+  sends with each read, through the same dry run, fence and cap, so a dashboard needs no plugin configuration.
 - **No runtime dependencies.** `dist/index.js` is one self-contained bundle, and the plugin needs no `bq` binary.
 - **Untrusted data stays data.** Rows, names, descriptions and Google's error text never become an instruction.
 
@@ -134,6 +136,7 @@ The plugin's declared surface, generated from the manifest.
 | `events_list` | read | optional | `bigquery.jobs.list` |
 | `saved_read` | read | optional | `bigquery.jobs.query`, `bigquery.jobs.getQueryResults`, `bigquery.routines.get`, `bigquery.rowAccessPolicies.list`, `bigquery.tabledata.list`, `bigquery.tables.get` |
 | `saved_list` | read | optional | `bigquery.jobs.queryEstimate`, `bigquery.jobs.query` |
+| `query_read` | read | optional | `bigquery.jobs.cancel`, `bigquery.jobs.get`, `bigquery.jobs.getQueryResults`, `bigquery.jobs.insert`, `bigquery.routines.get`, `bigquery.rowAccessPolicies.list`, `bigquery.tabledata.list`, `bigquery.tables.get` |
 | `plan_write` | read | optional | `bigquery.jobs.insert` |
 | `plan_export` | read | optional | `bigquery.jobs.insert` |
 | `plan_share` | read | optional | `bigquery.jobs.insert` |
@@ -155,6 +158,7 @@ The plugin's declared surface, generated from the manifest.
 |---|---|---|---|---|
 | `bigquery.jobs` | events | `x-bigquery/job` | `events_list` | free |
 | `bigquery.saved` | snapshot | `table` | `saved_read` | billed |
+| `bigquery.query` | snapshot | `table` | `query_read` | billed |
 
 ### Actions
 

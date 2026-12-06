@@ -50,7 +50,7 @@ src/
   provider/           the BigQuery client: endpoints.ts is the one place a URL is named
   guards/             the read path's checks: lexer, dry-run expansion, fence, cap, policy, rows
   changes/            the six planners and the five commits (plan, classify, re-check, run)
-  sources/            bigquery.jobs (events), bigquery.saved (snapshot), probe
+  sources/            bigquery.jobs (events), bigquery.saved and bigquery.query (snapshots), probe
   files/              save's path rules and its CSV, JSONL and Parquet writers
   handlers/           the one handler table, its JSON Schemas, and status
   skills.ts           reads skills/*/SKILL.md and registers each with ctx.skill.transform

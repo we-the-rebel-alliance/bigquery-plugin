@@ -101,6 +101,81 @@ describe("sources", () => {
     expect(answer.options[0]?.label).toContain("SELECT order_date");
   });
 
+  test("query_read answers the table shape from the app's own SQL", async () => {
+    const h = harness();
+    const snapshot = (await h.handlers.query_read!.run({ source: "query", sql: `SELECT order_id, order_date, total FROM \`${PROJECT}.sales.orders\`` }, testCall("work"))) as Record<string, unknown>;
+    expect(snapshot.trust).toBe("untrusted");
+    const data = snapshot.data as { columns: { key: string; label: string }[]; rows: Record<string, unknown>[] };
+    expect(data.columns.map((column) => column.key)).toEqual(["c1", "c2", "c3"]);
+    expect(data.columns.map((column) => column.label)).toEqual(["order_id", "order_date", "total"]);
+    expect(data.rows[0]).toEqual({ c1: 1, c2: "2026-11-19", c3: "120.50" });
+    const dry = h.google.requests.find((request) => request.method === "POST" && request.url.endsWith("/jobs") && (request.body as { configuration?: { dryRun?: boolean } }).configuration?.dryRun === true);
+    expect((dry?.body as { configuration: { query: { query: string } } }).configuration.query.query).toContain("SELECT order_id");
+    expect(typeof snapshot.asOf).toBe("string");
+    expect((snapshot.cost as { units: unknown[] }).units.length).toBe(1);
+  });
+
+  test("query_read passes the app's project and location to the job", async () => {
+    const h = harness();
+    await h.handlers.query_read!.run({ source: "query", sql: `SELECT order_id FROM \`${PROJECT}.sales.orders\``, project: PROJECT, location: "EU" }, testCall("work"));
+    const dry = h.google.requests.find((request) => request.method === "POST" && request.url.endsWith("/jobs") && (request.body as { configuration?: { dryRun?: boolean } }).configuration?.dryRun === true);
+    expect((dry?.body as { jobReference: { projectId: string; location: string } }).jobReference).toMatchObject({ projectId: PROJECT, location: "EU" });
+  });
+
+  test("query_read refuses a statement that does not read", async () => {
+    const h = harness();
+    await expect(h.handlers.query_read!.run({ source: "query", sql: `DELETE FROM \`${PROJECT}.sales.orders\` WHERE order_id = 1` }, testCall("work"))).rejects.toMatchObject({ refusal: { code: "INPUT_INVALID" } });
+  });
+
+  test("query_read refuses SQL without a statement", async () => {
+    const h = harness();
+    await expect(h.handlers.query_read!.run({ source: "query", sql: "   " }, testCall("work"))).rejects.toMatchObject({ refusal: { code: "INPUT_INVALID" } });
+  });
+
+  test("query_read refuses a query the cache cannot serve unless the host allows it", async () => {
+    const h = harness();
+    await expect(h.handlers.query_read!.run({ source: "query", sql: "SELECT CURRENT_DATE()" }, testCall("work"))).rejects.toMatchObject({ refusal: { code: "INPUT_INVALID" } });
+    const allowed = harness({ querySource: { allowUncached: true } });
+    const snapshot = (await allowed.handlers.query_read!.run({ source: "query", sql: "SELECT CURRENT_DATE()" }, testCall("work"))) as Record<string, unknown>;
+    expect(snapshot.trust).toBe("untrusted");
+  });
+
+  test("query_read honours querySource.maxBytes as the job's cap", async () => {
+    const h = harness({ querySource: { maxBytes: "2MiB" } });
+    await h.handlers.query_read!.run({ source: "query", sql: `SELECT order_id FROM \`${PROJECT}.sales.orders\`` }, testCall("work"));
+    const run = h.google.requests.find((request) => request.method === "POST" && request.url.endsWith("/jobs") && (request.body as { configuration?: { dryRun?: boolean } }).configuration?.dryRun !== true);
+    expect((run?.body as { configuration: { query: { maximumBytesBilled: string } } }).configuration.query.maximumBytesBilled).toBe(String(2 * 2 ** 20));
+  });
+
+  test("query_read is refused by the account's dataset fence", async () => {
+    const h = harness({ accounts: { work: { billingProject: PROJECT, datasets: { deny: [`${PROJECT}.sales`] } } } });
+    await expect(h.handlers.query_read!.run({ source: "query", sql: `SELECT order_id FROM \`${PROJECT}.sales.orders\`` }, testCall("work"))).rejects.toMatchObject({ refusal: { code: "PERMISSION_DENIED" } });
+  });
+
+  test("query_read answers UNAVAILABLE rather than waiting past its budget", async () => {
+    const h = harness({}, { running: true });
+    await expect(h.handlers.query_read!.run({ source: "query", sql: `SELECT order_id FROM \`${PROJECT}.sales.orders\`` }, testCall("work"))).rejects.toMatchObject({ refusal: { code: "UNAVAILABLE" } });
+  });
+
+  test("probe names the account for each of the three sources", async () => {
+    const h = harness();
+    for (const source of ["jobs", "saved", "query"]) {
+      const answer = (await h.handlers.probe!.run({ source }, testCall("work"))) as Record<string, unknown>;
+      expect(answer).toMatchObject({ source, account: "work", trust: "untrusted", owner: { id: "bigquery:account:work" } });
+    }
+  });
+
+  test("the manifest declares bigquery.query as a public snapshot whose SQL comes from the read", () => {
+    const source = harness().manifest.sources.find((entry) => entry.id === "bigquery.query");
+    expect(source).toMatchObject({ kind: "snapshot", output: "table", method: "query_read", private: false });
+    expect(source?.kind === "snapshot" ? source.params : undefined).toMatchObject({
+      sql: { type: "string", required: true },
+      project: { type: "string" },
+      location: { type: "string" },
+    });
+    expect(source?.scope).toBeUndefined();
+  });
+
   test("probe names the account and its owner, with no content", async () => {
     const h = harness();
     const answer = (await h.handlers.probe!.run({ source: "jobs" }, testCall("work"))) as Record<string, unknown>;

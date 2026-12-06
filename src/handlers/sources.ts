@@ -6,13 +6,13 @@
 import { EVENTS_LIST_INPUT_SCHEMA, LIST_OPTIONS_SCHEMA, PAGE_SCHEMA, PROBE_SCHEMA } from "@we-the-rebel-alliance/plugin-contract/events";
 import type { MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register";
 import { mapped } from "../refusals.js";
-import { eventsPage, probeSource, type SourceDeps, savedList, savedRead } from "../sources/index.js";
+import { eventsPage, probeSource, queryRead, type SourceDeps, savedList, savedRead } from "../sources/index.js";
 import type { HandlerDeps } from "./context.js";
-import { PROBE_INPUT, SAVED_LIST_INPUT, SAVED_READ_INPUT, SNAPSHOT_OUTPUT } from "./schemas.js";
+import { PROBE_INPUT, QUERY_READ_INPUT, SAVED_LIST_INPUT, SAVED_READ_INPUT, SNAPSHOT_OUTPUT } from "./schemas.js";
 
 const depsOf = (deps: HandlerDeps, call: { account: string; sessionID: string; signal: AbortSignal }): SourceDeps => ({ ports: deps.ports, options: deps.options, account: call.account, sessionID: call.sessionID, signal: call.signal });
 
-export function sourceHandlers(deps: HandlerDeps): Record<"events_list" | "saved_read" | "saved_list" | "probe", MethodHandler> {
+export function sourceHandlers(deps: HandlerDeps): Record<"events_list" | "saved_read" | "saved_list" | "query_read" | "probe", MethodHandler> {
   return {
     events_list: {
       description: "The bigquery.jobs source: the jobs this account finished, oldest first, from a cursor.",
@@ -31,6 +31,12 @@ export function sourceHandlers(deps: HandlerDeps): Record<"events_list" | "saved
       input: SAVED_LIST_INPUT,
       output: LIST_OPTIONS_SCHEMA,
       run: mapped(async (_input, call) => savedList(depsOf(deps, call))),
+    },
+    query_read: {
+      description: "The bigquery.query source: the app's own SQL, one statement, run through the read path as a table.",
+      input: QUERY_READ_INPUT,
+      output: SNAPSHOT_OUTPUT,
+      run: mapped(async (input, call) => queryRead(depsOf(deps, call), input)),
     },
     probe: {
       description: "The signed-in account behind a source, with no BigQuery content.",

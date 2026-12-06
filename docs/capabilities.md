@@ -21,6 +21,7 @@ The manifest's own declaration, then what each capability does. `plugin-kit docs
 | `events_list` | read | optional | `bigquery.jobs.list` |
 | `saved_read` | read | optional | `bigquery.jobs.query`, `bigquery.jobs.getQueryResults`, `bigquery.routines.get`, `bigquery.rowAccessPolicies.list`, `bigquery.tabledata.list`, `bigquery.tables.get` |
 | `saved_list` | read | optional | `bigquery.jobs.queryEstimate`, `bigquery.jobs.query` |
+| `query_read` | read | optional | `bigquery.jobs.cancel`, `bigquery.jobs.get`, `bigquery.jobs.getQueryResults`, `bigquery.jobs.insert`, `bigquery.routines.get`, `bigquery.rowAccessPolicies.list`, `bigquery.tabledata.list`, `bigquery.tables.get` |
 | `plan_write` | read | optional | `bigquery.jobs.insert` |
 | `plan_export` | read | optional | `bigquery.jobs.insert` |
 | `plan_share` | read | optional | `bigquery.jobs.insert` |
@@ -42,6 +43,7 @@ The manifest's own declaration, then what each capability does. `plugin-kit docs
 |---|---|---|---|---|
 | `bigquery.jobs` | events | `x-bigquery/job` | `events_list` | free |
 | `bigquery.saved` | snapshot | `table` | `saved_read` | billed |
+| `bigquery.query` | snapshot | `table` | `query_read` | billed |
 
 ### Actions
 
@@ -73,6 +75,8 @@ None.
 - `events_list` — the `bigquery.jobs` source: this account's finished jobs, oldest first, from a cursor.
 - `saved_read` — the `bigquery.saved` source: one saved query's result as the `table` shape.
 - `saved_list` — the saved queries a person may confirm, each with its SQL and a free estimate.
+- `query_read` — the `bigquery.query` source: the app's own SQL, one statement, run through the same read path and
+  answered as the `table` shape.
 - `plan_write`, `plan_export`, `plan_share`, `plan_delete`, `plan_admin` — the five change planners: a free dry run, a
   preview and a plan the matching commit spends once.
 - `plan_query` — a plan for a read the byte cap cannot bound, spent by `run_query`.
@@ -97,6 +101,14 @@ and `read-only` even though it is classed as a read; a person's explicit rule ca
 - `bigquery.saved` is a snapshot source (`kind: snapshot`, `output: table`): one saved query from the plugin's
   `savedQueries` option, run through the same read path as `query`, capped and billed. Its scope's `queries` is what a
   person confirms, and `saved_list` is the bind-time read that lists them.
+- `bigquery.query` is a snapshot source (`kind: snapshot`, `output: table`, `private: false`): the app's own SQL, taken
+  from the read's `params` (`sql`, and optionally `project` and `location`) instead of from the plugin's options, so a
+  new dashboard needs no plugin configuration. It runs through the same read path as `query` and `saved_read`: a dry
+  run, the statement-type check, the expansion, the fence, the policy-tag rule and the byte cap all apply, and a
+  statement that is not a read is refused. It has no scope keys, because the statement is what a host pins; it is
+  `private: false` because a warehouse query reads a dataset its author chose, not the viewer's own data. The
+  `querySource` option sets its byte cap and whether a query BigQuery cannot cache, such as one using `CURRENT_DATE()`,
+  may run.
 
 There are no actions: an app offers a person BigQuery writes through the plan/commit methods, not through an app action
 surface.

@@ -74,6 +74,15 @@ const SavedQuerySchema = z.strictObject({
 
 const BudgetSchema = z.strictObject({ daily: bytes.optional(), session: bytes.optional(), action: z.enum(["refuse", "warn"]).default("refuse") });
 
+/**
+ * `bigquery.query`'s two limits, which a host sets once: the byte cap on one read of app-supplied SQL, never above
+ * `maxBytesCeiling`, and whether a query BigQuery cannot serve from its cache may run at all (every such read bills).
+ */
+const QuerySourceSchema = z.strictObject({
+  maxBytes: bytes.optional(),
+  allowUncached: z.boolean().default(false),
+});
+
 export const OptionsSchema = z
   .strictObject({
     access: z.enum(["all", "ask-changes", "read-only"]).default("all"),
@@ -101,6 +110,7 @@ export const OptionsSchema = z
     uncappedReads: z.enum(["ask", "refuse"]).default("ask"),
     policyTagged: z.enum(["withhold", "allow"]).default("withhold"),
     savedQueries: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), SavedQuerySchema).default({}),
+    querySource: QuerySourceSchema.optional(),
     admin: z.strictObject({ enabled: z.boolean().default(true), requireReason: z.boolean().default(true) }).default({ enabled: true, requireReason: true }),
     allowUntestedHost: z.boolean().default(false),
   })
@@ -109,6 +119,9 @@ export const OptionsSchema = z
     if (value.redirectUri !== undefined && value.callbackPort === undefined) context.addIssue({ code: "custom", path: ["redirectUri", "callbackPort"], message: "redirectUri needs callbackPort" });
     for (const [name, saved] of Object.entries(value.savedQueries)) {
       if (saved.maxBytes !== undefined && saved.maxBytes > value.maxBytesCeiling) context.addIssue({ code: "custom", path: ["savedQueries", name, "maxBytes"], message: "above maxBytesCeiling" });
+    }
+    if (value.querySource?.maxBytes !== undefined && value.querySource.maxBytes > value.maxBytesCeiling) {
+      context.addIssue({ code: "custom", path: ["querySource", "maxBytes"], message: "above maxBytesCeiling" });
     }
   });
 
