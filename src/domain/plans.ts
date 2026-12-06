@@ -3,6 +3,9 @@
  * contract's `register` (contract §6): a planning method answers `{ method, … }` and the register mints the id, keeps the
  * answer as `call.plan` and spends it once. This module therefore holds only what a change's plan means.
  */
+
+import type { SaveFormat } from "../files/paths.js";
+import type { JobReference } from "./google.js";
 import type { StatementType } from "./statements.js";
 
 /**
@@ -59,4 +62,21 @@ export interface PlannedRead {
   readonly account: string;
   readonly sessionID: string;
   readonly statement: PlannedStatement;
+}
+
+/** A cancel plan: the one job the commit re-checks and stops. */
+export interface PlannedCancel {
+  readonly account: string;
+  readonly job: JobReference;
+}
+
+/** A save plan: the one job and file the commit re-checks and writes. */
+export interface PlannedSave {
+  readonly account: string;
+  readonly project: string;
+  readonly jobId: string;
+  readonly location?: string;
+  readonly path: string;
+  readonly format: SaveFormat;
+  readonly overwrite?: boolean;
 }

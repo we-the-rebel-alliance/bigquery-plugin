@@ -605,6 +605,74 @@
           "trust": "untrusted"
         }
       }
+    },
+    {
+      "id": "bigquery.cancel",
+      "preview": {
+        "answer": {
+          "output": {
+            "job": {
+              "project": "alpha-analytics",
+              "jobId": "oc_00000000-0000-4000-8000-000000000001",
+              "location": "US"
+            },
+            "jobState": "DONE",
+            "trust": "untrusted"
+          },
+          "changes": [
+            "Cancel the job oc_00000000-0000-4000-8000-000000000001 in alpha-analytics."
+          ],
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "output": {
+            "job": {
+              "project": "alpha-analytics",
+              "jobId": "oc_00000000-0000-4000-8000-000000000001",
+              "location": "US"
+            },
+            "jobState": "DONE",
+            "trust": "untrusted"
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    {
+      "id": "bigquery.save",
+      "preview": {
+        "answer": {
+          "output": {
+            "path": "/home/boxd/work/t-bigquery-plugin-48/.bigquery/results/results.jsonl",
+            "format": "jsonl",
+            "job": {
+              "project": "alpha-analytics",
+              "jobId": "oc_00000000-0000-4000-8000-000000000001",
+              "location": "US"
+            },
+            "rows": 2,
+            "trust": "untrusted"
+          },
+          "changes": [
+            "Write the result of job oc_00000000-0000-4000-8000-000000000001 to /home/boxd/work/t-bigquery-plugin-48/.bigquery/results/results.jsonl as jsonl."
+          ],
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "output": {
+            "path": "/home/boxd/work/t-bigquery-plugin-48/.bigquery/results/results.jsonl",
+            "rows": 2,
+            "bytes": 115,
+            "sha256": "6ccea75879d30832766e394f30e9ffd8206e6885d34a8fdfaf4568058310caff",
+            "trust": "untrusted"
+          },
+          "trust": "untrusted"
+        }
+      }
     }
   ],
   "grants": {
@@ -750,14 +818,6 @@
   },
   "rpc": {
     "inputs": {
-      "cancel": {
-        "jobId": "oc_00000000-0000-4000-8000-000000000001"
-      },
-      "save": {
-        "jobId": "oc_00000000-0000-4000-8000-000000000001",
-        "path": "results.jsonl",
-        "format": "jsonl"
-      },
       "plan_write": {
         "sql": "CREATE TABLE `alpha-analytics.sales.orders_copy` (order_id INT64)"
       },
@@ -773,6 +833,15 @@
       "plan_admin": {
         "sql": "CREATE RESERVATION `alpha-analytics.us.daily`",
         "reason": "the conformance recording"
+      },
+      "plan_cancel": {
+        "jobId": "oc_00000000-0000-4000-8000-000000000001"
+      },
+      "plan_save": {
+        "jobId": "oc_00000000-0000-4000-8000-000000000001",
+        "path": ".bigquery/results/results.jsonl",
+        "format": "jsonl",
+        "overwrite": true
       }
     }
   }

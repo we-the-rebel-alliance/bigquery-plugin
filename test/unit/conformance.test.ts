@@ -49,6 +49,8 @@ describe("conformance fixture", () => {
       { id: "bigquery.share", preview: "plan_share", commit: "share", input: { sql: "GRANT `roles/bigquery.dataViewer` ON TABLE `alpha-analytics.sales.orders` TO \"domain:example.test\"" } },
       { id: "bigquery.delete", preview: "plan_delete", commit: "delete", input: { sql: "DELETE FROM `alpha-analytics.sales.orders` WHERE order_id = 1" } },
       { id: "bigquery.admin", preview: "plan_admin", commit: "admin", input: { sql: "CREATE RESERVATION `alpha-analytics.us.daily`", reason: "the conformance recording" } },
+      { id: "bigquery.cancel", preview: "plan_cancel", commit: "cancel", input: { jobId: "oc_00000000-0000-4000-8000-000000000001" } },
+      { id: "bigquery.save", preview: "plan_save", commit: "save", input: { jobId: "oc_00000000-0000-4000-8000-000000000001", path: ".bigquery/results/results.jsonl", format: "jsonl", overwrite: true } },
     ] as const;
     const actions: Array<Record<string, unknown>> = [];
     for (const entry of actionCases) {
@@ -118,13 +120,13 @@ describe("conformance fixture", () => {
       ...(previous.grants === undefined ? {} : { grants: previous.grants }),
       rpc: {
         inputs: {
-          cancel: { jobId: "oc_00000000-0000-4000-8000-000000000001" },
-          save: { jobId: "oc_00000000-0000-4000-8000-000000000001", path: "results.jsonl", format: "jsonl" },
           plan_write: { sql: "CREATE TABLE `alpha-analytics.sales.orders_copy` (order_id INT64)" },
           plan_export: { sql: "EXPORT DATA OPTIONS(uri='gs://alpha-analytics-exports/orders-*.csv', format='CSV') AS SELECT order_id FROM `alpha-analytics.sales.orders`" },
           plan_share: { sql: "GRANT `roles/bigquery.dataViewer` ON TABLE `alpha-analytics.sales.orders` TO \"domain:example.test\"" },
           plan_delete: { sql: "DELETE FROM `alpha-analytics.sales.orders` WHERE order_id = 1" },
           plan_admin: { sql: "CREATE RESERVATION `alpha-analytics.us.daily`", reason: "the conformance recording" },
+          plan_cancel: { jobId: "oc_00000000-0000-4000-8000-000000000001" },
+          plan_save: { jobId: "oc_00000000-0000-4000-8000-000000000001", path: ".bigquery/results/results.jsonl", format: "jsonl", overwrite: true },
         },
       },
     };

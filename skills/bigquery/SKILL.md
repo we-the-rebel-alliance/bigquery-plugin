@@ -39,10 +39,12 @@ can sign in again choosing Read and write. `status` lists each alias and its sta
 - A read the cap cannot bound (a remote function, an external effect, a row-secured table, an unresolved reference) is
   refused with a next step: `plan_query({ sql })` shows the person a preview, and `run_query({ planId })` runs it with
   the plan's cap and the short uncapped time limit.
-- Rows over `maxRows` (50 by default) or `maxInlineBytes` are not sent to you: the answer carries `next` naming `save`.
+- Rows over `maxRows` (50 by default) or `maxInlineBytes` are not sent to you: the answer carries `next` naming
+  `plan_save`.
 - `job({ jobId })` reads one job and a page of its results; `jobs({})` lists this account's recent jobs.
 - `profile({ table })` runs one aggregate query over a table; pass `sql` and `columns` to profile a SELECT.
-- `cancel({ jobId })` stops a running job this plugin started. A Read account cancels only the plugin's read jobs.
+- `plan_cancel({ jobId })` previews stopping a job this plugin started, and `cancel({ planId })` stops it. A Read
+  account cancels only the plugin's read jobs.
 
 ## Changes: plan, then commit
 
@@ -55,6 +57,8 @@ Never run a change through `query`: it refuses DML, DDL, DCL and scripts. Plan i
 | `plan_share` | GRANT, REVOKE, row access policies, authorised views | `share` |
 | `plan_delete` | DROP, DELETE, TRUNCATE, a replace, or a script | `delete` |
 | `plan_admin` | reservations, capacity, assignments, connections, IAM | `admin` |
+| `plan_cancel` | stop a running job this plugin started | `cancel` |
+| `plan_save` | write a finished job's rows to a local file | `save` |
 
 1. The planner dry-runs the statement and answers a preview: the statement type, the targets, the objects it reads, the
    bytes, the cost and the cap. Nothing runs.
@@ -65,6 +69,7 @@ Never run a change through `query`: it refuses DML, DDL, DCL and scripts. Plan i
    commit answers the action's `output` beside `trust`: inside `output` are the job, its cost and what the change did.
 
 A script needs an explicit `maxBytes`. An admin plan needs a `reason` unless the plugin's admin option says otherwise.
+A save plan names the file and format; its commit writes the rows. A cancel plan names the job; its commit stops it.
 Each commit is its own permission action, so a saved "Always allow" for one never covers another.
 
 ## Sources

@@ -626,9 +626,26 @@
           "bigquery.jobs.insert"
         ]
       },
+      "plan_cancel": {
+        "class": "read",
+        "accounts": "optional",
+        "plans": true,
+        "operations": [
+          "bigquery.jobs.get"
+        ]
+      },
+      "plan_save": {
+        "class": "read",
+        "accounts": "optional",
+        "plans": true,
+        "operations": [
+          "bigquery.jobs.get",
+          "bigquery.jobs.getQueryResults"
+        ]
+      },
       "cancel": {
         "class": "write",
-        "accounts": "optional",
+        "commits": "plan_cancel",
         "operations": [
           "bigquery.jobs.cancel",
           "bigquery.jobs.get"
@@ -636,7 +653,7 @@
       },
       "save": {
         "class": "export",
-        "accounts": "optional",
+        "commits": "plan_save",
         "operations": [
           "bigquery.jobs.getQueryResults",
           "bigquery.jobs.get"
@@ -1474,6 +1491,257 @@
           },
           "required": [
             "sql"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "title": "Change result",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "category": {
+              "type": "string"
+            },
+            "statementType": {
+              "type": "string"
+            },
+            "targets": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "referenced": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "bytes": {
+              "type": "number"
+            },
+            "accuracy": {
+              "type": "string"
+            },
+            "usd": {
+              "type": "number"
+            },
+            "capBytes": {
+              "type": "number"
+            },
+            "bound": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "warnings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "state": {
+              "type": "string"
+            },
+            "job": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "affectedRows": {
+              "type": "integer"
+            },
+            "ddlOperation": {
+              "type": "string"
+            },
+            "bytesProcessed": {
+              "type": "number"
+            },
+            "bytesBilled": {
+              "type": "number"
+            },
+            "costUsd": {
+              "type": "number"
+            },
+            "cacheHit": {
+              "type": "boolean"
+            },
+            "next": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "bigquery.cancel",
+        "effect": "irreversible",
+        "preview": "plan_cancel",
+        "commit": "cancel",
+        "input": {
+          "type": "object",
+          "properties": {
+            "project": {
+              "title": "Project",
+              "type": "string",
+              "maxLength": 128,
+              "description": "The Google Cloud project; defaults to the account's billing project."
+            },
+            "jobId": {
+              "title": "Job id",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "description": "The job id."
+            },
+            "location": {
+              "title": "Location",
+              "type": "string",
+              "maxLength": 64,
+              "description": "The BigQuery location, such as US, EU or europe-west2; BigQuery chooses when omitted."
+            }
+          },
+          "required": [
+            "jobId"
+          ],
+          "additionalProperties": false
+        },
+        "output": {
+          "title": "Change result",
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string"
+            },
+            "category": {
+              "type": "string"
+            },
+            "statementType": {
+              "type": "string"
+            },
+            "targets": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "referenced": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "bytes": {
+              "type": "number"
+            },
+            "accuracy": {
+              "type": "string"
+            },
+            "usd": {
+              "type": "number"
+            },
+            "capBytes": {
+              "type": "number"
+            },
+            "bound": {
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            },
+            "warnings": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": true
+              }
+            },
+            "state": {
+              "type": "string"
+            },
+            "job": {
+              "type": "object",
+              "additionalProperties": true
+            },
+            "affectedRows": {
+              "type": "integer"
+            },
+            "ddlOperation": {
+              "type": "string"
+            },
+            "bytesProcessed": {
+              "type": "number"
+            },
+            "bytesBilled": {
+              "type": "number"
+            },
+            "costUsd": {
+              "type": "number"
+            },
+            "cacheHit": {
+              "type": "boolean"
+            },
+            "next": {
+              "type": "string"
+            }
+          },
+          "additionalProperties": true
+        }
+      },
+      {
+        "id": "bigquery.save",
+        "effect": "local",
+        "preview": "plan_save",
+        "commit": "save",
+        "input": {
+          "type": "object",
+          "properties": {
+            "project": {
+              "title": "Project",
+              "type": "string",
+              "maxLength": 128,
+              "description": "The Google Cloud project; defaults to the account's billing project."
+            },
+            "jobId": {
+              "title": "Job id",
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 1024,
+              "description": "The finished job whose rows to write."
+            },
+            "location": {
+              "title": "Location",
+              "type": "string",
+              "maxLength": 64,
+              "description": "The BigQuery location, such as US, EU or europe-west2; BigQuery chooses when omitted."
+            },
+            "path": {
+              "title": "Path",
+              "type": "string",
+              "maxLength": 4096,
+              "description": "The file to write: inside the project, under resultsDir or an allowedRoot."
+            },
+            "format": {
+              "title": "Format",
+              "type": "string",
+              "enum": [
+                "csv",
+                "jsonl",
+                "parquet"
+              ]
+            },
+            "overwrite": {
+              "title": "Overwrite",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "jobId",
+            "path",
+            "format"
           ],
           "additionalProperties": false
         },

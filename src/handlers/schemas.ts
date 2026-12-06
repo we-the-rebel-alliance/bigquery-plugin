@@ -111,15 +111,18 @@ export const COMMIT_OUTPUT: JsonSchema = {
 };
 
 /** A commit's tool answer for an action: the output the act model checks, and the contract's trust mark. */
-export const ACTION_COMMIT_OUTPUT: JsonSchema = {
+export const commitOutput = (output: JsonSchema): JsonSchema => ({
   type: "object",
   properties: {
-    output: COMMIT_OUTPUT,
+    output,
     trust: { type: "string", enum: ["untrusted"] },
   },
   required: ["output", "trust"],
   additionalProperties: false,
-};
+});
+
+/** The five change commits' action answer. */
+export const ACTION_COMMIT_OUTPUT: JsonSchema = commitOutput(COMMIT_OUTPUT);
 
 /** The preview a planner answers; the register publishes these fields beside the planId it mints. */
 export const PLAN_OUTPUT: JsonSchema = {
@@ -331,7 +334,7 @@ export const CANCEL_INPUT: JsonSchema = {
   type: "object",
   properties: fields({
     project,
-    jobId: { type: "string", minLength: 1, maxLength: 1024, description: "The job id." },
+    jobId: { title: "Job id", type: "string", minLength: 1, maxLength: 1024, description: "The job id." },
     location,
   }),
   required: ["jobId"],
@@ -343,11 +346,11 @@ export const SAVE_INPUT: JsonSchema = {
   type: "object",
   properties: fields({
     project,
-    jobId: { type: "string", minLength: 1, maxLength: 1024, description: "The finished job whose rows to write." },
+    jobId: { title: "Job id", type: "string", minLength: 1, maxLength: 1024, description: "The finished job whose rows to write." },
     location,
-    path: text(4096, "The file to write: inside the project, under resultsDir or an allowedRoot."),
-    format: { type: "string", enum: ["csv", "jsonl", "parquet"] },
-    overwrite: { type: "boolean" },
+    path: { ...text(4096, "The file to write: inside the project, under resultsDir or an allowedRoot."), title: "Path" },
+    format: { title: "Format", type: "string", enum: ["csv", "jsonl", "parquet"] },
+    overwrite: { title: "Overwrite", type: "boolean" },
   }),
   required: ["jobId", "path", "format"],
   additionalProperties: false,

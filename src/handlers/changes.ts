@@ -11,12 +11,12 @@ import { commitChange, runPlannedRead } from "../changes/commit.js";
 import { type PlanInput, planChange, planQuery } from "../changes/plan.js";
 import { type Category, COMMITTER } from "../constants.js";
 import { BigQueryError } from "../domain/errors.js";
-import type { PlannedChange, PlannedRead } from "../domain/plans.js";
+import type { PlannedCancel, PlannedChange, PlannedRead } from "../domain/plans.js";
 import { failureFor } from "../guards/jobfail.js";
 import { locationOf, projectOf, settingsOf } from "../guards/settings.js";
 import { mapped } from "../refusals.js";
 import { emitChanged, type HandlerDeps, withCall } from "./context.js";
-import { ACTION_COMMIT_OUTPUT, CANCEL_INPUT, CANCEL_OUTPUT, PLAN_INPUT, PLAN_OUTPUT, QUERY_OUTPUT } from "./schemas.js";
+import { ACTION_COMMIT_OUTPUT, CANCEL_INPUT, CANCEL_OUTPUT, commitOutput, PLAN_INPUT, PLAN_OUTPUT, QUERY_OUTPUT } from "./schemas.js";
 
 /** A validated identifier for a `next`: a plain name, otherwise `object`. */
 const plain = (value: string) => (/^[A-Za-z0-9_.:-]{1,64}$/.test(value) ? `\`${value}\`` : "`object`");
@@ -78,51 +78,92 @@ export function changeHandlers(deps: HandlerDeps): Record<string, MethodHandler>
     }),
   };
 
-  handlers["cancel"] = {
-    description: "Cancel a running job this plugin started; a Read account cancels only the plugin's read jobs.",
+  handlers["plan_cancel"] = {
+    description: "Plan cancelling a job this plugin started: a Read account may cancel only the plugin's read jobs. Changes nothing until cancel commits it.",
     input: CANCEL_INPUT,
-    output: CANCEL_OUTPUT,
+    output: PLAN_OUTPUT,
     run: mapped(async (input, call) => {
       const context = withCall(deps, call);
-      const settings = settingsOf(deps.options, call.account);
-      const project = projectOf(settings, input["project"] as string | undefined);
-      const location = locationOf(settings, input["location"] as string | undefined);
-      const ref = { projectId: project, jobId: String(input["jobId"]), ...(location !== undefined ? { location } : {}) };
-
-      // Only a job this plugin started: the plugin's own `oc_` job id and its server-side label. A Read account may cancel
-      // only the plugin's read jobs; anything else is someone's scheduled query or ETL (review bigquery-8 H-2).
-      const level = await context.ports.auth.level(context.account, context.signal);
-      const found = await context.ports.bigquery.getJob(context.account, ref, context.signal);
-      const labels = found.labels ?? {};
-      if (labels.oc_plugin !== PLUGIN_LABEL || !found.ref.jobId.startsWith("oc_")) {
-        throw new BigQueryError(
-          "PERMISSION_DENIED",
-          `The job ${plain(found.ref.jobId)} was not started by this plugin`,
-          "jobs lists the jobs this account started; cancel only a job with the plugin's label, or use the Google Cloud console.",
-        );
-      }
-      if (level.level !== "write" && !READ_JOB_TOOLS.has(labels.oc_tool ?? "")) {
-        throw new BigQueryError(
-          "PERMISSION_DENIED",
-          `The account ${context.account} has the Read level, so it cancels only this plugin's read jobs; this is ${toolLabel(labels.oc_tool)}`,
-          "Cancel a write job with a Read and write account, or use the Google Cloud console.",
-        );
-      }
-      const shown = { project: found.ref.projectId, jobId: found.ref.jobId, location: found.ref.location ?? location ?? "" };
+      const { ref, found, shown } = await cancellable(input as unknown as CancelInput, context);
       const finished = failureFor(found);
       if (finished !== undefined && finished.code !== "CANCELLED") throw finished;
-      if (finished !== undefined || found.state === "DONE") return { job: shown, jobState: found.state, trust: "untrusted" };
+      const job = { project: shown.project, jobId: shown.jobId, location: shown.location };
+      return {
+        method: "cancel",
+        output: { job, jobState: found.state, trust: "untrusted" },
+        changes: [`Cancel the job ${job.jobId} in ${job.project}.`],
+        trust: "untrusted",
+        cancel: { account: context.account, job: ref },
+      };
+    }),
+  };
 
+  handlers["cancel"] = {
+    description: "Commit a plan_cancel by its planId: stop the one job the preview showed, after the same ownership and level checks.",
+    input: { type: "object", properties: {}, additionalProperties: false },
+    output: commitOutput(CANCEL_OUTPUT),
+    run: mapped(async (_input, call) => {
+      const plan = cancelPlanOf(call.plan);
+      const context = withCall(deps, call);
+      const { ref, found, shown } = await cancellable({ project: plan.job.projectId, jobId: plan.job.jobId, ...(plan.job.location !== undefined ? { location: plan.job.location } : {}) }, context);
+      const finished = failureFor(found);
+      if (finished !== undefined && finished.code !== "CANCELLED") throw finished;
+      if (finished !== undefined || found.state === "DONE") {
+        return { output: { job: shown, jobState: found.state, trust: "untrusted" }, trust: "untrusted" };
+      }
       const status = await context.ports.bigquery.cancel(context.account, ref, context.signal);
-      const job = { project: status.ref.projectId, jobId: status.ref.jobId, location: status.ref.location ?? location ?? "" };
+      const job = { project: status.ref.projectId, jobId: status.ref.jobId, location: status.ref.location ?? plan.job.location ?? shown.location };
       const completed = failureFor(status);
       if (completed !== undefined && completed.code !== "CANCELLED") throw completed;
       await emitChanged(call, "bigquery.jobs", "cancel");
-      return { job, jobState: status.state, trust: "untrusted" };
+      return { output: { job, jobState: status.state, trust: "untrusted" }, trust: "untrusted" };
     }),
   };
 
   return handlers;
+}
+
+/** What plan_cancel takes and what the commit re-checks. */
+interface CancelInput {
+  readonly project?: string;
+  readonly jobId: string;
+  readonly location?: string;
+}
+
+/** The job a cancel plan names, after the ownership and level checks both the preview and the commit run. */
+async function cancellable(input: CancelInput, context: ReturnType<typeof withCall>): Promise<{ ref: { projectId: string; jobId: string; location?: string }; found: Awaited<ReturnType<typeof context.ports.bigquery.getJob>>; shown: { project: string; jobId: string; location: string } }> {
+  const settings = settingsOf(context.options, context.account);
+  const project = projectOf(settings, input.project);
+  const location = locationOf(settings, input.location);
+  const ref = { projectId: project, jobId: String(input.jobId), ...(location !== undefined ? { location } : {}) };
+  // Only a job this plugin started: the plugin's own `oc_` job id and its server-side label. A Read account may cancel
+  // only the plugin's read jobs; anything else is someone's scheduled query or ETL (review bigquery-8 H-2).
+  const level = await context.ports.auth.level(context.account, context.signal);
+  const found = await context.ports.bigquery.getJob(context.account, ref, context.signal);
+  const labels = found.labels ?? {};
+  if (labels.oc_plugin !== PLUGIN_LABEL || !found.ref.jobId.startsWith("oc_")) {
+    throw new BigQueryError(
+      "PERMISSION_DENIED",
+      `The job ${plain(found.ref.jobId)} was not started by this plugin`,
+      "jobs lists the jobs this account started; cancel only a job with the plugin's label, or use the Google Cloud console.",
+    );
+  }
+  if (level.level !== "write" && !READ_JOB_TOOLS.has(labels.oc_tool ?? "")) {
+    throw new BigQueryError(
+      "PERMISSION_DENIED",
+      `The account ${context.account} has the Read level, so it cancels only this plugin's read jobs; this is ${toolLabel(labels.oc_tool)}`,
+      "Cancel a write job with a Read and write account, or use the Google Cloud console.",
+    );
+  }
+  const shown = { project: found.ref.projectId, jobId: found.ref.jobId, location: found.ref.location ?? location ?? "" };
+  return { ref, found, shown };
+}
+
+/** The cancel a commit carries. */
+function cancelPlanOf(plan: unknown): PlannedCancel {
+  const held = plan as { cancel?: PlannedCancel } | undefined;
+  if (held?.cancel === undefined) throw new BigQueryError("PLAN_INVALID", "The plan carries no job to cancel", "Plan it again with plan_cancel, then commit with the planId it answers.");
+  return held.cancel;
 }
 
 /** The change a commit's call carries. A commit only ever runs with the plan its planner answered. */

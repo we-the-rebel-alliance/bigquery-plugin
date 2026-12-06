@@ -4,10 +4,29 @@ import { readFileSync } from "node:fs";
 import { type ActGrant, type ActHost, type ActRequest, act } from "@we-the-rebel-alliance/plugin-contract/act";
 import { manifestHash } from "@we-the-rebel-alliance/plugin-contract/manifest";
 import { describe, expect, test } from "vitest";
-import { PLAN_INPUT } from "../../src/handlers/schemas.js";
+import { CANCEL_INPUT, PLAN_INPUT, SAVE_INPUT } from "../../src/handlers/schemas.js";
 import { manifest } from "../../src/manifest.js";
 
-const CHANGES = ["write", "export", "share", "delete", "admin"] as const;
+const INPUTS = {
+  write: PLAN_INPUT,
+  export: PLAN_INPUT,
+  share: PLAN_INPUT,
+  delete: PLAN_INPUT,
+  admin: PLAN_INPUT,
+  cancel: CANCEL_INPUT,
+  save: SAVE_INPUT,
+} as const;
+type Commit = keyof typeof INPUTS;
+const COMMITS = Object.keys(INPUTS) as Commit[];
+const SAMPLE: Record<Commit, Record<string, unknown>> = {
+  write: { sql: "SELECT 1" },
+  export: { sql: "SELECT 1" },
+  share: { sql: "SELECT 1" },
+  delete: { sql: "SELECT 1" },
+  admin: { sql: "SELECT 1" },
+  cancel: { jobId: "oc_00000000-0000-4000-8000-000000000001" },
+  save: { jobId: "oc_00000000-0000-4000-8000-000000000001", path: "results.jsonl", format: "jsonl", overwrite: true },
+};
 const FIXTURE = new URL("../../fixtures/conformance.json", import.meta.url);
 const CONSUMER = "consumer:test";
 const ACCOUNT = "work";
@@ -50,14 +69,18 @@ function replayHost(recorded: RecordedAction): ActHost {
 const grantFor = (action: string): ActGrant => ({ consumer: CONSUMER, action, account: ACCOUNT, manifestHash: installed.hash });
 
 describe("declared actions", () => {
-  test("every change class is an action over its own planner and commit", () => {
-    expect(manifest.actions.map((action) => action.commit).sort()).toEqual([...CHANGES].sort());
-    for (const category of CHANGES) {
-      const action = manifest.actions.find((entry) => entry.commit === category);
-      expect(action, category).toBeDefined();
-      expect(action!.id).toBe(`bigquery.${category}`);
-      expect(action!.preview).toBe(`plan_${category}`);
-      expect(action!.effect).toBe("irreversible");
+  test("every non-read method is an action over its own planner and commit", () => {
+    const writes = Object.entries(manifest.methods)
+      .filter(([name, item]) => item.class !== "read" && !name.startsWith("mcp:"))
+      .map(([name]) => name)
+      .sort();
+    expect(manifest.actions.map((action) => action.commit).sort()).toEqual(writes);
+    for (const commit of COMMITS) {
+      const action = manifest.actions.find((entry) => entry.commit === commit);
+      expect(action, commit).toBeDefined();
+      expect(action!.id).toBe(`bigquery.${commit}`);
+      expect(action!.preview).toBe(`plan_${commit}`);
+      expect(action!.effect).toBe(commit === "save" ? "local" : "irreversible");
       expect(manifest.methods[action!.preview]?.plans).toBe(true);
       expect(manifest.methods[action!.preview]?.class).toBe("read");
       expect(manifest.methods[action!.commit]?.commits).toBe(action!.preview);
@@ -67,7 +90,7 @@ describe("declared actions", () => {
 
   test("every action input is the planner's input, and every field is titled", () => {
     for (const action of manifest.actions) {
-      expect(action.input, action.id).toEqual(PLAN_INPUT);
+      expect(action.input, action.id).toEqual(INPUTS[action.commit as Commit]);
       const properties = action.input["properties"] as Record<string, Record<string, unknown>>;
       for (const [name, schema] of Object.entries(properties)) {
         expect(typeof schema["title"], `${action.id}.${name} has no title`).toBe("string");
@@ -87,7 +110,7 @@ describe("declared actions", () => {
         grant: grantFor(entry.id),
         consumer: CONSUMER,
         phase: "preview",
-        input: { sql: "SELECT 1" },
+        input: SAMPLE[entry.id.replace("bigquery.", "") as Commit],
       });
       expect(preview.ok, preview.ok ? "" : `${entry.id} preview: ${preview.failure.code}: ${preview.failure.message}`).toBe(true);
       const request: ActRequest = {

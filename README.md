@@ -149,8 +149,10 @@ The plugin's declared surface, generated from the manifest.
 | `share` | share | none | `bigquery.jobs.insert` |
 | `delete` | delete | none | `bigquery.jobs.insert` |
 | `admin` | admin | none | `bigquery.jobs.insert` |
-| `cancel` | write | optional | `bigquery.jobs.cancel`, `bigquery.jobs.get` |
-| `save` | export | optional | `bigquery.jobs.getQueryResults`, `bigquery.jobs.get` |
+| `plan_cancel` | read | optional | `bigquery.jobs.get` |
+| `plan_save` | read | optional | `bigquery.jobs.get`, `bigquery.jobs.getQueryResults` |
+| `cancel` | write | none | `bigquery.jobs.cancel`, `bigquery.jobs.get` |
+| `save` | export | none | `bigquery.jobs.getQueryResults`, `bigquery.jobs.get` |
 
 ### Sources
 
@@ -169,6 +171,8 @@ The plugin's declared surface, generated from the manifest.
 | `bigquery.share` | irreversible | `plan_share` | `share` |
 | `bigquery.delete` | irreversible | `plan_delete` | `delete` |
 | `bigquery.admin` | irreversible | `plan_admin` | `admin` |
+| `bigquery.cancel` | irreversible | `plan_cancel` | `cancel` |
+| `bigquery.save` | local | `plan_save` | `save` |
 
 ### Bus events
 

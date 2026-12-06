@@ -4,10 +4,11 @@
 import { Plugin } from "@opencode/plugin";
 import { assertHost, register } from "@we-the-rebel-alliance/plugin-contract/register";
 import { registerPluginAccounts } from "./accounts.js";
+import { grantWiring } from "./action-grant.js";
 import { type AuthContext, attachAuthHost, authHost, createAuthPort } from "./auth/index.js";
 import { stateDirOf } from "./auth/keys.js";
 import { createHandlers } from "./handlers/index.js";
-import { manifest, version } from "./manifest.js";
+import { manifest, packageFile, version } from "./manifest.js";
 import { loadOptions } from "./options.js";
 import { createProvider } from "./provider/index.js";
 import { registerSkills } from "./skills.js";
@@ -29,7 +30,8 @@ export default Plugin.define({
       const accountProblems = [...registered.problems];
       const ports = createProvider({ options, auth, fetch: globalThis.fetch, stateDir });
       const handlers = createHandlers({ manifest, ports, options, version, hostVersion: context.app.version, accountProblems });
-      const registration = await register(context, manifest, handlers);
+      const grant = grantWiring(context, packageFile.name);
+      const registration = await register(context, manifest, handlers, grant === undefined ? {} : { grant });
       disposers.push(() => registration.dispose());
       // The contract's register wires the doors, not the skills: a package's `skills/*/SKILL.md` is its own to register.
       const skills = await registerSkills(context);
