@@ -29,6 +29,7 @@ the table; edit the schema in `package.json`, never the table.
 | `uncappedReads` | `ask` \| `refuse` | `"ask"` | ask lets a read the byte cap cannot bound run from a plan; refuse always refuses it. |
 | `policyTagged` | `withhold` \| `allow` | `"withhold"` | Whether rows from policy-tagged columns are withheld from the model or allowed. |
 | `savedQueries` | object | `{}` | The saved queries the bigquery.saved source may run, by name: their SQL, project, location, cap and whether a cache hit is allowed. |
+| `querySource` | object | — | Limits on the bigquery.query source: the byte cap on one read of app-supplied SQL, never above maxBytesCeiling, and whether a query BigQuery cannot serve from its cache may run at all. |
 | `admin` | object | `{"enabled":true,"requireReason":true}` | Admin statements (reservations, capacity, connections, IAM): whether they may be planned, and whether a reason is required. |
 <!-- /generated:configuration -->
 
@@ -112,6 +113,32 @@ alike, unless the person's own rule allows it.
 The source's scope's `queries` names the ones a person confirmed; `saved_list` lists every saved query with its SQL and
 a free estimate. `CURRENT_DATE()` and other per-call functions make a query uncacheable: set `allowUncached: true` if
 every read may bill.
+
+### The `bigquery.query` source: SQL from the app
+
+```json
+{
+  "options": {
+    "accounts": { "work": { "billingProject": "work-project-1234" } },
+    "querySource": { "maxBytes": "1GiB", "allowUncached": true }
+  }
+}
+```
+
+`bigquery.query` takes its statement from each read, in the snapshot's `params`: `{ "sql": "SELECT …", "project": "…",
+"location": "…" }`. Nothing about the read is weaker than an agent's `query`: the dry run decides the statement's type,
+the expansion, the fence, the policy-tag rule and the cap, and a statement that is not a read is refused. The source is
+`private: false`, because a warehouse query reads a dataset its author chose rather than the viewer's own data.
+
+`querySource.maxBytes` is the byte cap on one read of app-supplied SQL (1 GiB by default, never above
+`maxBytesCeiling`). `querySource.allowUncached` decides whether a statement BigQuery cannot serve from its cache, such as
+one using `CURRENT_DATE()`, may run at all: every such read bills, so it is off by default. A host that reads a source
+allows about 30 seconds per call; `bigquery.query` and `bigquery.saved` wait at most 23 seconds for their job and then
+answer `UNAVAILABLE`, so the call ends cleanly instead of being cut off.
+
+The answer is the registry's `table` shape: at most 8 columns and 100 rows, each cell a string, number, boolean or null.
+A query that returns more is `TOO_LARGE`, never silently cut, and a source's `maxBytes` (256 KiB for both snapshot
+sources) bounds the whole answer.
 
 ### Headless machine
 

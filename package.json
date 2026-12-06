@@ -368,6 +368,25 @@
           "default": {},
           "description": "The saved queries the bigquery.saved source may run, by name: their SQL, project, location, cap and whether a cache hit is allowed."
         },
+        "querySource": {
+          "type": "object",
+          "description": "Limits on the bigquery.query source: the byte cap on one read of app-supplied SQL, never above maxBytesCeiling, and whether a query BigQuery cannot serve from its cache may run at all.",
+          "properties": {
+            "maxBytes": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "description": "The byte cap on one bigquery.query read; 1GiB by default, never above maxBytesCeiling."
+            },
+            "allowUncached": {
+              "type": "boolean",
+              "default": false,
+              "description": "Whether a bigquery.query statement BigQuery cannot serve from its cache, such as one using CURRENT_DATE, may run; every such read bills."
+            }
+          },
+          "additionalProperties": false
+        },
         "admin": {
           "type": "object",
           "description": "Admin statements (reservations, capacity, connections, IAM): whether they may be planned, and whether a reason is required.",
@@ -497,6 +516,20 @@
         "operations": [
           "bigquery.jobs.queryEstimate",
           "bigquery.jobs.query"
+        ]
+      },
+      "query_read": {
+        "class": "read",
+        "accounts": "optional",
+        "operations": [
+          "bigquery.jobs.cancel",
+          "bigquery.jobs.get",
+          "bigquery.jobs.getQueryResults",
+          "bigquery.jobs.insert",
+          "bigquery.routines.get",
+          "bigquery.rowAccessPolicies.list",
+          "bigquery.tabledata.list",
+          "bigquery.tables.get"
         ]
       },
       "plan_write": {
@@ -689,7 +722,60 @@
             }
           ]
         },
-        "maxBytes": 65536
+        "maxBytes": 262144
+      },
+      {
+        "id": "bigquery.query",
+        "kind": "snapshot",
+        "output": "table",
+        "method": "query_read",
+        "input": {
+          "source": "query"
+        },
+        "service": {
+          "id": "bigquery.query",
+          "label": "App queries"
+        },
+        "operations": [
+          "bigquery.jobs.cancel",
+          "bigquery.jobs.get",
+          "bigquery.jobs.getQueryResults",
+          "bigquery.jobs.insert",
+          "bigquery.routines.get",
+          "bigquery.rowAccessPolicies.list",
+          "bigquery.tabledata.list",
+          "bigquery.tables.get"
+        ],
+        "params": {
+          "sql": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1048576,
+            "required": true,
+            "describe": "One GoogleSQL statement that reads: SELECT or ASSERT. It is dry-run first, and a statement that is not a read is refused."
+          },
+          "project": {
+            "type": "string",
+            "maxLength": 128,
+            "describe": "The project the query job runs in and bills to; the account's billingProject when omitted."
+          },
+          "location": {
+            "type": "string",
+            "maxLength": 64,
+            "describe": "The BigQuery location, such as US or EU; BigQuery chooses when omitted."
+          }
+        },
+        "private": false,
+        "cost": {
+          "class": "billed",
+          "units": [
+            {
+              "per": "tib",
+              "usd": 6.25
+            }
+          ]
+        },
+        "maxBytes": 262144
       }
     ],
     "actions": [],

@@ -24,7 +24,7 @@ const plain = (value: string) => (/^[A-Za-z0-9_.:-]{1,64}$/.test(value) ? `\`${v
 /** The label every job this plugin starts carries (design §6.2 item 7). */
 const PLUGIN_LABEL = "bigquery-plugin";
 /** The `oc_tool` labels of the plugin's read jobs: a Read account may cancel only these. */
-const READ_JOB_TOOLS = new Set(["query", "profile", "table", "search", "saved_read", "run_query"]);
+const READ_JOB_TOOLS = new Set(["query", "profile", "table", "search", "saved_read", "query_read", "run_query"]);
 
 /** A label value for a message: only the plugin's own lowercase labels, otherwise a generic name. */
 const toolLabel = (value: string | undefined) => (value !== undefined && /^[a-z0-9_-]{1,63}$/.test(value) ? value : "a job this plugin started");

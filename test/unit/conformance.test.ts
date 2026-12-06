@@ -51,6 +51,8 @@ describe("conformance fixture", () => {
     const probeSaved = (await h.handlers.probe!.run({ source: "saved" }, testCall("personal"))) as Record<string, unknown>;
     const snapshot = (await h.handlers.saved_read!.run({ name: "revenue" }, testCall("work"))) as Record<string, unknown>;
     const suggest = (await h.handlers.saved_list!.run({}, testCall("work"))) as Record<string, unknown>;
+    const appQuery = (await h.handlers.query_read!.run({ source: "query", sql: "SELECT order_id, order_date, total FROM `alpha-analytics.sales.orders`" }, testCall("personal"))) as Record<string, unknown>;
+    const probeQuery = (await h.handlers.probe!.run({ source: "query" }, testCall("personal"))) as Record<string, unknown>;
 
     const fixture = {
       $comment: "Recorded from two synthetic accounts through the plugin's own handlers, over the fake Google hosts in test/support/google.ts. Every identifier is invented.",
@@ -81,6 +83,10 @@ describe("conformance fixture", () => {
           snapshot: { answer: snapshot },
           probe: { answer: probeSaved },
           suggest: { answer: suggest },
+        },
+        "bigquery.query": {
+          snapshot: { answer: appQuery },
+          probe: { answer: probeQuery },
         },
       },
       events: { emitted: [...new Set(h.emissions.map((emission) => emission.event))], status },

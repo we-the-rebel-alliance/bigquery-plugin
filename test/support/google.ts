@@ -121,8 +121,8 @@ function listedJob(job: (typeof JOBS)[number], tie: boolean): Record<string, unk
   };
 }
 
-/** The answer to one request, or Google's 404. */
-function answer(request: Recorded, options: { readonly tie?: boolean | undefined }): Response {
+/** The answer to one request, or Google's 404. `running` leaves every job's results incomplete, as a slow job's are. */
+function answer(request: Recorded, options: { readonly tie?: boolean | undefined; readonly running?: boolean | undefined }): Response {
   const url = new URL(request.url);
   const path = url.pathname.replace("/bigquery/v2", "");
   const method = request.method;
@@ -178,16 +178,16 @@ function answer(request: Recorded, options: { readonly tie?: boolean | undefined
   }
   const results = /^\/projects\/[^/]+\/queries\/([^/]+)$/.exec(path);
   if (method === "GET" && results !== null) {
-    return json({ kind: "bigquery#getQueryResultsResponse", jobReference: { projectId: PROJECT, jobId: decodeURIComponent(results[1]!), location: "US" }, jobComplete: true, schema: { fields: FIELDS }, totalRows: String(ROWS.length), rows: ROWS });
+    return json({ kind: "bigquery#getQueryResultsResponse", jobReference: { projectId: PROJECT, jobId: decodeURIComponent(results[1]!), location: "US" }, jobComplete: options.running !== true, ...(options.running === true ? {} : { schema: { fields: FIELDS }, totalRows: String(ROWS.length), rows: ROWS }) });
   }
   return failure(404, "notFound", `The fake has no answer for ${method} ${path}`);
 }
 
 /**
  * A fetch that answers Google's hosts from the fixtures above and records every request. `tie` makes both listed jobs
- * end at the same time, so a page boundary between them is a timestamp tie.
+ * end at the same time, so a page boundary between them is a timestamp tie; `running` leaves a job's results unfinished.
  */
-export function fakeGoogle(options: { readonly tie?: boolean | undefined } = {}): FakeGoogle {
+export function fakeGoogle(options: { readonly tie?: boolean | undefined; readonly running?: boolean | undefined } = {}): FakeGoogle {
   const requests: Recorded[] = [];
   const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;

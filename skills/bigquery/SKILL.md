@@ -66,6 +66,15 @@ Never run a change through `query`: it refuses DML, DDL, DCL and scripts. Plan i
 A script needs an explicit `maxBytes`. An admin plan needs a `reason` unless the plugin's admin option says otherwise.
 Each commit is its own permission action, so a saved "Always allow" for one never covers another.
 
+## Sources
+
+Apps read this plugin through three declared sources. `bigquery.jobs` is an events feed of the jobs this account
+finished. `bigquery.saved` runs a query the plugin's `savedQueries` option names. `bigquery.query` runs the app's own
+SQL, sent with each read as `{ "sql": "SELECT …", "project": "…", "location": "…" }`; it is `private: false`, so a host
+may offer it through the owner's own access. All three go through the same guards as `query`: the dry run, the fence,
+the policy-tag rule and the byte cap. `bigquery.query` and `bigquery.saved` answer the `table` shape, at most 8 columns
+and 100 rows, and answer `UNAVAILABLE` rather than wait past about 23 seconds for their job.
+
 ## Cost
 
 Every query bills the person's Google Cloud project, on demand about $6.25 per TiB scanned, first TiB a month free;

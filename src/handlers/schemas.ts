@@ -286,11 +286,30 @@ export const SAVED_LIST_INPUT: JsonSchema = {
   additionalProperties: false,
 };
 
+/**
+ * `query_read`'s input: the app's own SQL, one statement, and where it runs. The register merges the contract's snapshot
+ * params into this input beside the source's fixed `{ source: "query" }`, so the handler receives `sql`, `project` and
+ * `location` exactly as the app sent them. This source has no scope keys: a grant's empty scope is the only one it
+ * accepts, and the statement itself is what a host pins.
+ */
+export const QUERY_READ_INPUT: JsonSchema = {
+  type: "object",
+  properties: fields({
+    source: { type: "string", enum: ["query"] },
+    sql: { type: "string", minLength: 1, maxLength: 1_048_576, description: "One GoogleSQL statement that reads: SELECT or ASSERT." },
+    project: text(128, "The project the query job runs in and bills to; the account's billingProject when omitted."),
+    location: text(64, "The BigQuery location, such as US or EU; BigQuery chooses when omitted."),
+    scope: { type: "object", properties: {}, additionalProperties: false, description: "Always empty: this source has no scope keys." },
+  }),
+  required: ["sql"],
+  additionalProperties: false,
+};
+
 /** `probe`'s input: which source's account to name (nothing else). */
 export const PROBE_INPUT: JsonSchema = {
   type: "object",
   properties: fields({
-    source: { type: "string", enum: ["jobs", "saved", "bigquery.jobs", "bigquery.saved"] },
+    source: { type: "string", enum: ["jobs", "saved", "query", "bigquery.jobs", "bigquery.saved", "bigquery.query"] },
   }),
   additionalProperties: false,
 };

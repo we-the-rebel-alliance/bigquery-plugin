@@ -315,6 +315,8 @@ export interface RunInput {
   readonly maxBytes?: number
   /** The job's time limit; the read's own, or the shorter one a cap-unenforceable read gets. */
   readonly timeoutSeconds?: number
+  /** The most bytes the rows may take: the account's `maxInlineBytes`, unless a source answer declares its own room. */
+  readonly maxInlineBytes?: number
 }
 
 export interface RunFailure {
@@ -466,7 +468,7 @@ export async function runRead(context: ReadContext, prepared: PreparedRead, inpu
     schema: page.schema ?? prepared.statistics.schema?.fields,
     rows: page.rows,
     maxRows: input.maxRows,
-    maxInlineBytes: context.options.maxInlineBytes,
+    maxInlineBytes: input.maxInlineBytes ?? context.options.maxInlineBytes,
   })
 
   const warnings = [...base.warnings]

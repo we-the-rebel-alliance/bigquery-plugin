@@ -1,24 +1,25 @@
 /**
  * `bigquery.saved`, the snapshot source (design §10), and the bind-time `saved_list` its `scope.suggest` names.
  *
- * - a read runs the full read path (`prepareRead` + `runRead`, package C) over the query text the person confirmed in
- *   the plugin's `savedQueries` option: dry run, statement type, expansion, fence, policy tags, cap and cost, run,
- *   results — nothing about a source read is weaker than a query an agent asks for;
+ * - a read runs the full read path (`prepareRead` + `runRead`) over the query text the person confirmed in the plugin's
+ *   `savedQueries` option: dry run, statement type, expansion, fence, policy tags, cap and cost, run, results; it shares
+ *   `src/sources/table.ts` with `bigquery.query`, so nothing about either source read is weaker than a query an agent
+ *   asks for;
  * - a query whose cost the cap cannot bound, or that has external effects, is refused (`INPUT_INVALID`): sources never
  *   plan and never ask a person mid-read;
  * - a query the cache cannot serve (a non-deterministic function: `CURRENT_*`, `RAND`, `GENERATE_UUID`, `SESSION_USER`)
  *   is refused unless `allowUncached: true`, because every uncached read bills;
- * - the answer is the registry's `table`: at most 8 columns keyed `c1`…`c8` with the query's names as labels, at most
- *   100 rows, each cell a string, number, boolean or null; more is `TOO_LARGE`, never silently cut;
+ * - the answer is the registry's `table`, and a query that returns more than it can carry is `TOO_LARGE`, never
+ *   silently cut;
  * - `saved_list` dry-runs each query with `jobs.query` (`dryRun: true`, free, the bind-time estimate) so the person sees
  *   the SQL and its estimate, not just its name.
  */
 import { BigQueryError } from "../domain/errors.js"
 import { usdFor } from "../guards/cost.js"
-import { prepareRead, readContext, runRead } from "../guards/read.js"
 import { settingsOf } from "../guards/settings.js"
 import { sourceError } from "./errors.js"
 import type { SourceDeps } from "./events.js"
+import { cut, DEFAULT_MAX_BYTES, nameOf, readTable, type SnapshotAnswer, SOURCE_SECONDS } from "./table.js"
 
 /**
  * The operations the source declares: `saved_read` carries them, and the register asserts its own action
@@ -33,39 +34,8 @@ export const SAVED_OPERATIONS: readonly string[] = [
   "bigquery.tables.get",
 ]
 
-const MAX_COLUMNS = 8
-const MAX_ROWS = 100
-const LABEL = 40
-const CELL = 200
-/** At most this many bytes billed by one read; the design's 1 GiB default (design §10, M9). */
-export const DEFAULT_MAX_BYTES = 2 ** 30
 /** The functions whose value changes per call: a query with one cannot be served from BigQuery's cache. */
 const NON_CACHEABLE = /\bCURRENT_(?:DATE|DATETIME|TIME|TIMESTAMP)\b|\bRAND\s*\(|\bGENERATE_UUID\s*\(|\bSESSION_USER\b/i
-
-/** The registry's `table` output: keys `c1`…, labels the query's names, typed cells. */
-export interface TableData {
-  readonly columns: readonly { readonly key: string; readonly label: string }[]
-  readonly rows: readonly Record<string, string | number | boolean | null>[]
-}
-
-/** A snapshot, as the contract's `read` receives it. */
-export interface SnapshotAnswer {
-  readonly data: TableData
-  readonly asOf: string
-  readonly cost: { readonly units: readonly { readonly per: string; readonly count: number }[]; readonly usd: number }
-  readonly trust: "untrusted"
-}
-
-const nameOf = (name: string) => (/^[A-Za-z0-9_-]{1,64}$/.test(name) ? name : "that name")
-
-/** One cell as the registry's table takes it; strings and nested values are cut at 200 characters. */
-function cell(value: unknown): string | number | boolean | null {
-  if (value === null || value === undefined) return null
-  if (typeof value === "boolean") return value
-  if (typeof value === "number") return Number.isFinite(value) ? value : String(value)
-  const text = typeof value === "string" ? value : (JSON.stringify(value) ?? "null")
-  return text.length > CELL ? `${text.slice(0, CELL - 1)}…` : text
-}
 
 /** The bind step's one operation: a free `jobs.query` dry run per saved query. */
 export const SUGGEST_OPERATIONS: readonly string[] = ["bigquery.jobs.queryEstimate"]
@@ -102,56 +72,16 @@ export async function savedRead(deps: SourceDeps, name: string, scope?: Readonly
       "Set allowUncached: true on the saved query if that is intended, or remove the function.",
     )
   }
-  const rc = readContext({ ports: deps.ports, options: deps.options, account: deps.account, sessionID: deps.sessionID, signal: deps.signal, via: "saved_read" })
-  const prepared = await prepareRead(
-    rc,
-    {
-      sql: saved.sql,
-      ...(saved.project !== undefined ? { project: saved.project } : {}),
-      ...(saved.location !== undefined ? { location: saved.location } : {}),
-      maxBytes: saved.maxBytes ?? DEFAULT_MAX_BYTES,
-      useCache: true,
-    },
-    "read",
-  )
-  const run = await runRead(rc, prepared, { maxRows: MAX_ROWS + 1, waitSeconds: 30 })
-  if (run.state === "running") {
-    throw sourceError("UNAVAILABLE", `The saved query ${nameOf(name)} did not finish within 30 seconds.`, "Make the query cheaper, or run it in the Google Cloud console.")
-  }
-  if (run.state === "failed") {
-    throw new BigQueryError(run.failure!.code, run.failure!.detail, run.failure!.next)
-  }
-  if (run.inline === false) {
-    throw sourceError(
-      "INPUT_INVALID",
-      `The saved query ${nameOf(name)} reads a policy-tagged table or a dataset the account keeps out of results, so its rows cannot be read as a source.`,
-      "Change the query to read native tables without policy tags, or read it with query and save the result.",
-    )
-  }
-  const columns = run.columns ?? []
-  const rows = run.rows ?? []
-  const total = run.totalRows ?? rows.length
-  if (columns.length > MAX_COLUMNS) {
-    throw sourceError("TOO_LARGE", `The saved query ${nameOf(name)} returns ${columns.length} columns, and this source reads at most ${MAX_COLUMNS}.`, `Change the query to return at most ${MAX_COLUMNS} columns.`)
-  }
-  if (total > MAX_ROWS || rows.length > MAX_ROWS) {
-    throw sourceError("TOO_LARGE", `The saved query ${nameOf(name)} returns more than ${MAX_ROWS} rows, and this source reads at most ${MAX_ROWS}.`, `Change the query to return at most ${MAX_ROWS} rows.`)
-  }
-  const keys = columns.map((_, index) => `c${index + 1}`)
-  const data: TableData = {
-    columns: columns.map((column, index) => ({ key: keys[index]!, label: cut(column.name, LABEL) })),
-    rows: rows.map((row) => Object.fromEntries(keys.map((key, index) => [key, cell(row[index])]))),
-  }
-  return {
-    data,
-    asOf: new Date(deps.ports.clock.now()).toISOString(),
-    cost: { units: [{ per: "tib", count: Math.floor(run.bytesBilled / 2 ** 40) }], usd: run.usd },
-    trust: "untrusted",
-  }
+  return readTable(deps, {
+    sql: saved.sql,
+    ...(saved.project !== undefined ? { project: saved.project } : {}),
+    ...(saved.location !== undefined ? { location: saved.location } : {}),
+    maxBytes: saved.maxBytes ?? DEFAULT_MAX_BYTES,
+    useCache: true,
+    label: `The saved query ${nameOf(name)}`,
+    waitSeconds: SOURCE_SECONDS,
+  })
 }
-
-/** At most `max` characters, ending in `…` when cut (the labels a person confirms are short). */
-const cut = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, max - 1)}…`)
 
 /** A price as a person reads it. */
 const formatUsd = (value: number) => `$${value.toFixed(value < 0.01 ? 4 : 2)}`;
