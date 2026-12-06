@@ -45,8 +45,8 @@ python3 -m venv .venv
    `plugin-kit check` and the generated-docs check), `docs` (`mkdocs build --strict`), `actionlint`, and `install` (the
    pushed commit installed into a real OpenCode 2.4.1).
 2. `pack` installs the dependencies and runs `npm run pack`, the one stage of `npm run check` the reusable does not run.
-3. `docs` builds the site locally with `mkdocs build --strict`, so the repository's own check sees a docs job in this
-   workflow.
+3. `docs` builds the site locally with `mkdocs build --strict`, then proves the built site carries the OpenMono faces,
+   the OpenMono code font and no font host, so the repository's own check sees a docs job in this workflow.
 4. `brand` runs `scripts/brand-guard.mjs --self-test` and then the guard, so a product name in a runtime file fails.
 5. `ci` needs `plugin`, `pack`, `docs` and `brand`, and passes only when all four passed. A called workflow reports its
    checks as `plugin / check`, so `ci` is a job of this repository's own workflow: the name the branch rule requires.

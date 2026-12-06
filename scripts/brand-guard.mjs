@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
 const NAMES = ["jel" + "ly", "toq" + "an", "ru" + "ne"];
-const BRAND = new RegExp(`\\b(?:${NAMES.join("|")})\\b`, "i");
+const BRAND = new RegExp(`\\b(?:${NAMES.join("|")})[-\\w.+]*`, "i");
 const RUNTIME = /\.(?:ts|js|mjs|cjs|json|ya?ml|html|css|sql)$/;
 const SKIP = /(?:^|\/)(?:dist|test|fixtures|docs|node_modules)(?:\/|$)|(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb)$/;
 

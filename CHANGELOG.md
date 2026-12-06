@@ -7,7 +7,7 @@ BigQuery over its REST API as OpenCode methods, on plugin-contract v0.3.0.
 - **Install and sign-in:** one integration per account alias (`bigquery` for `default`, `bigquery-<alias>` otherwise),
   with Google OAuth. Read and write levels; a `token` profile reads a short-lived access token from an
   environment variable. The plugin holds no runtime dependency.
-- **27 methods:** 20 read, 2 write, 2 export, 1 share, 1 delete and 1 admin, reachable as agent tools, in Code Mode and
+- **28 methods:** 21 read, 2 write, 2 export, 1 share, 1 delete and 1 admin, reachable as agent tools, in Code Mode and
   over RPC through one `register` call.
 - **Declared actions:** the five change classes are actions an app can preview and commit under a host-signed grant:
   `bigquery.write`, `bigquery.export`, `bigquery.share`, `bigquery.delete` and `bigquery.admin`. Each input schema
@@ -18,8 +18,8 @@ BigQuery over its REST API as OpenCode methods, on plugin-contract v0.3.0.
 - **Plan then commit:** `plan_write`, `plan_export`, `plan_share`, `plan_delete` and `plan_admin`, each with exactly one
   committing method that takes only `{ planId }`, re-runs the dry run and refuses a changed plan; `plan_query` and
   `run_query` for a read the byte cap cannot bound.
-- **Sources:** `bigquery.jobs` (events, a cursor bound to the account and scope) and `bigquery.saved` (a `table`
-  snapshot), with `probe` and `saved_list`.
+- **Sources:** `bigquery.jobs` (events, a cursor bound to the account and scope), `bigquery.saved` and `bigquery.query`
+  (both `table` snapshots), with `probe` and `saved_list`.
 - **Bus:** `changed` after a job starts or is cancelled.
 - **Safety:** the account's dataset fence, a policy-tag rule, a daily or per-session budget counted from what Google
   billed, and the inline row budget.

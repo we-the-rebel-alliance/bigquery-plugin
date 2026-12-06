@@ -875,8 +875,7 @@
             "referenced": {
               "type": "array",
               "items": {
-                "type": "object",
-                "additionalProperties": true
+                "type": "string"
               }
             },
             "bytes": {
@@ -1032,8 +1031,7 @@
             "referenced": {
               "type": "array",
               "items": {
-                "type": "object",
-                "additionalProperties": true
+                "type": "string"
               }
             },
             "bytes": {
@@ -1189,8 +1187,7 @@
             "referenced": {
               "type": "array",
               "items": {
-                "type": "object",
-                "additionalProperties": true
+                "type": "string"
               }
             },
             "bytes": {
@@ -1346,8 +1343,7 @@
             "referenced": {
               "type": "array",
               "items": {
-                "type": "object",
-                "additionalProperties": true
+                "type": "string"
               }
             },
             "bytes": {
@@ -1503,8 +1499,7 @@
             "referenced": {
               "type": "array",
               "items": {
-                "type": "object",
-                "additionalProperties": true
+                "type": "string"
               }
             },
             "bytes": {

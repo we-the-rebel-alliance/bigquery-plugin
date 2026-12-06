@@ -68,6 +68,19 @@ jobs:
           echo "$RUNNER_TEMP/docs/bin" >> "$GITHUB_PATH"
       - name: Build the site
         run: mkdocs build --strict --site-dir "$RUNNER_TEMP/site"
+      - name: Prove the built site carries its fonts
+        run: |
+          set -euo pipefail
+          site="$RUNNER_TEMP/site"
+          for face in OpenMono-Regular.woff2 OpenMono-Italic.woff2 OpenMono-SemiBold.woff2 OpenMono-Bold.woff2; do
+            test -f "$site/fonts/openmono/$face"
+          done
+          test -f "$site/fonts/openmono/OFL.txt"
+          grep -Eq -- '--md-code-font:[[:space:]]*"OpenMono"' "$site/stylesheets/extra.css"
+          if grep -RInE 'fonts\.googleapis\.com|fonts\.gstatic\.com|use\.typekit\.net|fonts\.bunny\.net|fonts?ource' "$site"; then
+            echo "the built site names a font host" >&2
+            exit 1
+          fi
 
   # Principle 4.5: no product of ours is named in the repository's runtime files. The guard self-tests with a planted
   # name, so a broken pattern fails rather than passing silently.

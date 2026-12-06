@@ -129,7 +129,7 @@ export const PLAN_OUTPUT: JsonSchema = {
     category: { type: "string", enum: ["write", "export", "share", "delete", "admin", "uncapped-read"] },
     statementType: { type: "string" },
     targets: { type: "array", items: { type: "string" } },
-    referenced: { type: "array", items: { type: "object", additionalProperties: true } },
+    referenced: { type: "array", items: { type: "string" } },
     bytes: { type: "number" },
     accuracy: { type: "string" },
     usd: { type: "number" },

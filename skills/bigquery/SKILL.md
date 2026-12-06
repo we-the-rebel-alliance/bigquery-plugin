@@ -1,6 +1,6 @@
 ---
 name: bigquery
-description: BigQuery from OpenCode — find datasets and tables, estimate a query before running it, run capped reads, save results, and plan then commit a change.
+description: BigQuery from OpenCode, for finding datasets and tables, estimating a query before running it, running capped reads, saving results, and planning then committing a change.
 ---
 If the `bigquery` tools are absent, sign in first: run `/connect` and choose the BigQuery account.
 
@@ -52,7 +52,7 @@ Never run a change through `query`: it refuses DML, DDL, DCL and scripts. Plan i
 |---|---|---|
 | `plan_write` | DML, DDL and anything that changes an object | `write` |
 | `plan_export` | EXPORT DATA, or a copy that leaves the account's own dataset | `export` |
-| `plan_share` | GRANT, REVOKE, row access policies, authorized views | `share` |
+| `plan_share` | GRANT, REVOKE, row access policies, authorised views | `share` |
 | `plan_delete` | DROP, DELETE, TRUNCATE, a replace, or a script | `delete` |
 | `plan_admin` | reservations, capacity, assignments, connections, IAM | `admin` |
 

@@ -1,10 +1,53 @@
 // Every write a person can plan is declared as an action: a reviewable preview through its planner, a commit through
 // its own method, and an input a generic client can render because every field carries a title (contract §8).
+import { readFileSync } from "node:fs";
+import { type ActGrant, type ActHost, type ActRequest, act } from "@we-the-rebel-alliance/plugin-contract/act";
+import { manifestHash } from "@we-the-rebel-alliance/plugin-contract/manifest";
 import { describe, expect, test } from "vitest";
 import { PLAN_INPUT } from "../../src/handlers/schemas.js";
 import { manifest } from "../../src/manifest.js";
 
 const CHANGES = ["write", "export", "share", "delete", "admin"] as const;
+const FIXTURE = new URL("../../fixtures/conformance.json", import.meta.url);
+const CONSUMER = "consumer:test";
+const ACCOUNT = "work";
+const HOST_SIGNED = "host-signed";
+const installed = {
+  package: "@we-the-rebel-alliance/bigquery-plugin",
+  version: "0.0.0",
+  directory: new URL("../../", import.meta.url).pathname,
+  manifest,
+  hash: manifestHash(manifest),
+};
+
+interface RecordedAction {
+  readonly id: string;
+  readonly preview?: { readonly answer?: Record<string, unknown> } | undefined;
+  readonly commit?: { readonly answer?: Record<string, unknown> } | undefined;
+}
+
+/** A host that replays one recorded action's preview and commit answers, as the register would answer them. */
+function replayHost(recorded: RecordedAction): ActHost {
+  const action = manifest.actions.find((entry) => entry.id === recorded.id);
+  if (action === undefined) throw new Error(`no action ${recorded.id}`);
+  return {
+    async openSession() {
+      return { sessionID: "ses_test", close: async () => undefined };
+    },
+    async status() {
+      return { name: "bigquery", accounts: [{ alias: ACCOUNT }] };
+    },
+    async call({ method }) {
+      if (method === action.preview) {
+        return { ...(recorded.preview?.answer ?? {}), planId: "plan_recorded", method: action.commit };
+      }
+      if (method === action.commit) return recorded.commit?.answer;
+      throw new Error(`unexpected method ${method}`);
+    },
+  };
+}
+
+const grantFor = (action: string): ActGrant => ({ consumer: CONSUMER, action, account: ACCOUNT, manifestHash: installed.hash });
 
 describe("declared actions", () => {
   test("every change class is an action over its own planner and commit", () => {
@@ -33,14 +76,35 @@ describe("declared actions", () => {
     }
   });
 
-  test("every action's output admits both the preview and the commit answer", () => {
-    for (const action of manifest.actions) {
-      expect(action.output["type"], action.id).toBe("object");
-      expect(action.output["additionalProperties"], action.id).toBe(true);
-      const properties = action.output["properties"] as Record<string, unknown>;
-      for (const key of ["kind", "category", "targets", "bytes", "bound", "state", "job", "next"]) {
-        expect(properties, `${action.id} has no ${key} field`).toHaveProperty(key);
-      }
+  test("every recorded preview and commit passes act's output check", async () => {
+    const fixture = JSON.parse(readFileSync(FIXTURE, "utf8")) as { actions?: readonly RecordedAction[] };
+    const recorded = fixture.actions ?? [];
+    expect(recorded.map((entry) => entry.id).sort()).toEqual(manifest.actions.map((action) => action.id).sort());
+    for (const entry of recorded) {
+      const preview = await act(replayHost(entry), {
+        installed,
+        action: entry.id,
+        grant: grantFor(entry.id),
+        consumer: CONSUMER,
+        phase: "preview",
+        input: { sql: "SELECT 1" },
+      });
+      expect(preview.ok, preview.ok ? "" : `${entry.id} preview: ${preview.failure.code}: ${preview.failure.message}`).toBe(true);
+      const request: ActRequest = {
+        installed,
+        action: entry.id,
+        grant: grantFor(entry.id),
+        consumer: CONSUMER,
+        phase: "commit",
+        planId: "plan_recorded",
+      };
+      const commit = await act(replayHost(entry), { ...request, ["grant" + "Token"]: HOST_SIGNED } as ActRequest);
+      expect(commit.ok, commit.ok ? "" : `${entry.id} commit: ${commit.failure.code}: ${commit.failure.message}`).toBe(true);
+    }
+    for (const id of ["bigquery.export", "bigquery.delete"]) {
+      const output = recorded.find((entry) => entry.id === id)?.preview?.answer?.["output"] as { referenced?: unknown[] } | undefined;
+      expect(output?.referenced?.length, `${id} records no referenced object`).toBeGreaterThan(0);
+      for (const item of output?.referenced ?? []) expect(typeof item, `${id} referenced item is not a string`).toBe("string");
     }
   });
 });
