@@ -17,7 +17,6 @@ describe("sign-in page", () => {
     expect(answer.status).toBe(400);
     const page = await answer.text();
     expect(page).toContain(TOQAN_BRAND.name);
-    expect(page.toLowerCase()).not.toContain("jelly");
     await authorization.callback.catch(() => undefined);
   });
 });

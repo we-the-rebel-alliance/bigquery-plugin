@@ -61,7 +61,8 @@ Never run a change through `query`: it refuses DML, DDL, DCL and scripts. Plan i
 2. Show the person that preview and get their go-ahead. The commit asks them too, under `ask-changes`.
 3. Commit with the method the plan names and only its `planId`: `write({ planId })`, `delete({ planId })`, and so on.
    The commit re-runs the dry run, refuses `PLAN_CHANGED` if the statement, its targets, its location or its estimate
-   moved, then runs it at the plan's cap. A plan commits once, as the account that made it, within 15 minutes.
+   moved, then runs it at the plan's cap. A plan commits once, as the account that made it, within 15 minutes. The
+   commit answers the action's `output` beside `trust`: inside `output` are the job, its cost and what the change did.
 
 A script needs an explicit `maxBytes`. An admin plan needs a `reason` unless the plugin's admin option says otherwise.
 Each commit is its own permission action, so a saved "Always allow" for one never covers another.

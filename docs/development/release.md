@@ -4,7 +4,7 @@ The owner cuts a release on `master` with `npx plugin-kit release <version>`, wh
 `.github/workflows/release.yml`, which calls the org's reusable plugin release: it checks that the tag is on `master`
 and is `v` followed by the version in `package.json`, then publishes a GitHub Release with generated notes from the
 committed `dist/`. Releases are not published to npm; a consumer pins the tag, as
-`github:we-the-rebel-alliance/bigquery-plugin#v0.0.2` does.
+`github:we-the-rebel-alliance/bigquery-plugin#v0.0.0` does.
 
 ## What a Release carries
 

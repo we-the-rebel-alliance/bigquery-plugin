@@ -1,26 +1,17 @@
 # Changelog
 
-## 0.0.2 (2026-12-01)
+## 0.0.0 (2026-12-06)
 
-Sign-in and account events move to plugin-contract v0.1.1; the methods, options and their answers are unchanged.
-
-- **Sign-in:** every OAuth callback answer is the contract's shared sign-in page, in the deployment's brand.
-- **Events:** `status` records each account's state change with the contract's account telemetry.
-- **Security:** `cross-spawn` 7.1.2 in the lockfile, past GHSA-ghv9-86vm-4v8m. The plugin ships no runtime dependency.
-
-## 0.0.1 (2026-11-30)
-
-Documentation and CI only: no method, option or behaviour changes.
-
-## 0.0.0 (2026-11-25)
-
-BigQuery over its REST API as OpenCode methods, on plugin-contract v0.
+BigQuery over its REST API as OpenCode methods, on plugin-contract v0.3.0.
 
 - **Install and sign-in:** one integration per account alias (`bigquery` for `default`, `bigquery-<alias>` otherwise),
   with Google OAuth. Read and write levels; a `token` profile reads a short-lived access token from an
   environment variable. The plugin holds no runtime dependency.
-- **27 methods:** 20 read, 2 write, 2 export, 1 share, 1 delete, 1 admin, reachable as agent tools, in Code Mode and
+- **27 methods:** 20 read, 2 write, 2 export, 1 share, 1 delete and 1 admin, reachable as agent tools, in Code Mode and
   over RPC through one `register` call.
+- **Declared actions:** the five change classes are actions an app can preview and commit under a host-signed grant:
+  `bigquery.write`, `bigquery.export`, `bigquery.share`, `bigquery.delete` and `bigquery.admin`. Each input schema
+  titles every field, and each commit answers the action's `output` beside the contract's trust mark.
 - **Reads:** projects, datasets, tables and routines; a table's schema, a sample and its partitions; `INFORMATION_SCHEMA`
   search; free dry runs; SELECT/ASSERT under a byte cap on every job; one job and its rows; recent jobs; a profile
   aggregate; a saved query as a table.
@@ -32,11 +23,15 @@ BigQuery over its REST API as OpenCode methods, on plugin-contract v0.
 - **Bus:** `changed` after a job starts or is cancelled.
 - **Safety:** the account's dataset fence, a policy-tag rule, a daily or per-session budget counted from what Google
   billed, and the inline row budget.
+- **Docs:** the site sets code in self-hosted OpenMono 1.001 and text in self-hosted Inter 4.1, with their licences and
+  pinned sums, so no page asks another host for a font.
 - **Skills:** the loader parses each `SKILL.md` frontmatter as YAML with the `yaml` package (bundled into
   `dist/index.js`), so a folded or literal description (`>`, `|`, `>-`, `|-` and their variants) registers the text the
   author wrote, never the marker. A description that is only a block marker, empty or not text refuses setup with
   `SCHEMA_VIOLATION`; the frontmatter `name` must equal the skill's directory.
-- **Docs and tests:** generated capabilities and configuration, two skills, and 47 unit tests over the real provider,
+- **Docs and tests:** generated capabilities and configuration, two skills, and the unit tests over the real provider,
   read guards and handlers; the real 2.4.1 host test parses each `SKILL.md` with `yaml` and asserts the registered
   description equals the parsed text exactly, and the conformance fixture records `accounts.real: false`, because its
   two accounts are synthetic.
+- **Release:** the reusable plugin release publishes the tarball, the conformance report and bare-name `SHA256SUMS`;
+  nothing is published to npm.

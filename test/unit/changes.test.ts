@@ -21,9 +21,11 @@ describe("changes", () => {
     const bus = testBus(h.emissions);
     const plan = (await h.handlers.plan_write!.run({ sql: ORDER_COPY }, testCall("work"))) as Record<string, unknown>;
     const answer = (await h.handlers.write!.run({ planId: "minted-by-the-register" }, testCall("work", { plan, bus }))) as Record<string, unknown>;
-    expect(answer.state).toBe("done");
-    expect(answer.category).toBe("write");
-    expect(answer.ddlOperation).toBe("CREATE");
+    expect(answer.trust).toBe("untrusted");
+    const output = answer.output as Record<string, unknown>;
+    expect(output.state).toBe("done");
+    expect(output.category).toBe("write");
+    expect(output.ddlOperation).toBe("CREATE");
     expect(h.emissions).toEqual([{ event: "changed", data: { capability: "bigquery.jobs", account: "work", reason: "write" } }]);
   });
 
@@ -37,7 +39,7 @@ describe("changes", () => {
     const plan = (await h.handlers.plan_delete!.run({ sql: "DELETE FROM `alpha-analytics.sales.orders` WHERE order_id = 1" }, testCall("work"))) as Record<string, unknown>;
     expect((plan.output as { category: string }).category).toBe("delete");
     const answer = (await h.handlers.delete!.run({ planId: "x" }, testCall("work", { plan }))) as Record<string, unknown>;
-    expect(answer.state).toBe("done");
+    expect((answer.output as Record<string, unknown>).state).toBe("done");
   });
 
   test("plan_admin needs a reason", async () => {

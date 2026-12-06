@@ -1,7 +1,7 @@
 // Records `fixtures/conformance.json` from two synthetic accounts through the plugin's own handlers, over the fake
 // Google hosts (test/support/google.ts). The kit replays this file; `plugin-kit record` redacts it. Every value is
 // invented, and the fixed clock (test/support/time.ts) makes a second run byte-identical.
-import { writeFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { accountsOf, resolveAccount } from "@we-the-rebel-alliance/plugin-contract/accounts";
 import { describe, expect, test } from "vitest";
 import { harness, testBus, testCall } from "../support/harness.js";
@@ -40,11 +40,34 @@ describe("conformance fixture", () => {
     const crossed = await refusalOf(eventsList.run({ source: "jobs", cursor: work.cursor }, testCall("personal")));
     expect(crossed.code).toBe("CURSOR_INVALID");
 
-    // A write nudges the bus, so `changed` is a recorded emission.
+    // Every declared action previews through its planner, commits through its own method, and nudges the bus, so
+    // `changed` is a recorded emission.
     const bus = testBus(h.emissions);
-    const planned = (await h.handlers.plan_write!.run({ sql: "CREATE TABLE `alpha-analytics.sales.orders_copy` (order_id INT64, total NUMERIC)" }, testCall("work"))) as Record<string, unknown>;
-    await h.handlers.write!.run({ planId: "recorded" }, testCall("work", { plan: planned, bus }));
-    expect(h.emissions.map((emission) => emission.event)).toEqual(["changed"]);
+    const actionCases = [
+      { id: "bigquery.write", preview: "plan_write", commit: "write", input: { sql: "CREATE TABLE `alpha-analytics.sales.orders_copy` (order_id INT64, total NUMERIC)" } },
+      { id: "bigquery.export", preview: "plan_export", commit: "export", input: { sql: "EXPORT DATA OPTIONS(uri='gs://alpha-analytics-exports/orders-*.csv', format='CSV') AS SELECT order_id FROM `alpha-analytics.sales.orders`" } },
+      { id: "bigquery.share", preview: "plan_share", commit: "share", input: { sql: "GRANT `roles/bigquery.dataViewer` ON TABLE `alpha-analytics.sales.orders` TO \"domain:example.test\"" } },
+      { id: "bigquery.delete", preview: "plan_delete", commit: "delete", input: { sql: "DELETE FROM `alpha-analytics.sales.orders` WHERE order_id = 1" } },
+      { id: "bigquery.admin", preview: "plan_admin", commit: "admin", input: { sql: "CREATE RESERVATION `alpha-analytics.us.daily`", reason: "the conformance recording" } },
+    ] as const;
+    const actions: Array<Record<string, unknown>> = [];
+    for (const entry of actionCases) {
+      const plan = (await h.handlers[entry.preview]!.run(entry.input, testCall("work"))) as Record<string, unknown>;
+      const commit = (await h.handlers[entry.commit]!.run({ planId: "recorded" }, testCall("work", { plan, bus }))) as Record<string, unknown>;
+      actions.push({
+        id: entry.id,
+        preview: {
+          answer: {
+            output: plan.output,
+            ...(plan.changes === undefined ? {} : { changes: plan.changes }),
+            ...(plan.cost === undefined ? {} : { cost: plan.cost }),
+            trust: plan.trust,
+          },
+        },
+        commit: { answer: commit },
+      });
+    }
+    expect(new Set(h.emissions.map((emission) => emission.event))).toEqual(new Set(["changed"]));
 
     const status = (await h.handlers.status!.run({}, testCall("default"))) as Record<string, unknown>;
     const probeJobs = (await h.handlers.probe!.run({ source: "jobs" }, testCall("work"))) as Record<string, unknown>;
@@ -54,6 +77,7 @@ describe("conformance fixture", () => {
     const appQuery = (await h.handlers.query_read!.run({ source: "query", sql: "SELECT order_id, order_date, total FROM `alpha-analytics.sales.orders`" }, testCall("personal"))) as Record<string, unknown>;
     const probeQuery = (await h.handlers.probe!.run({ source: "query" }, testCall("personal"))) as Record<string, unknown>;
 
+    const previous = JSON.parse(readFileSync(FIXTURE, "utf8")) as { grants?: unknown };
     const fixture = {
       $comment: "Recorded from two synthetic accounts through the plugin's own handlers, over the fake Google hosts in test/support/google.ts. Every identifier is invented.",
       plugin: "@we-the-rebel-alliance/bigquery-plugin",
@@ -90,6 +114,8 @@ describe("conformance fixture", () => {
         },
       },
       events: { emitted: [...new Set(h.emissions.map((emission) => emission.event))], status },
+      actions,
+      ...(previous.grants === undefined ? {} : { grants: previous.grants }),
       rpc: {
         inputs: {
           cancel: { jobId: "oc_00000000-0000-4000-8000-000000000001" },

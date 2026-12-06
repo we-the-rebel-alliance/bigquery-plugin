@@ -16,7 +16,7 @@ import { failureFor } from "../guards/jobfail.js";
 import { locationOf, projectOf, settingsOf } from "../guards/settings.js";
 import { mapped } from "../refusals.js";
 import { emitChanged, type HandlerDeps, withCall } from "./context.js";
-import { CANCEL_INPUT, CANCEL_OUTPUT, COMMIT_OUTPUT, PLAN_INPUT, PLAN_OUTPUT, QUERY_OUTPUT } from "./schemas.js";
+import { ACTION_COMMIT_OUTPUT, CANCEL_INPUT, CANCEL_OUTPUT, PLAN_INPUT, PLAN_OUTPUT, QUERY_OUTPUT } from "./schemas.js";
 
 /** A validated identifier for a `next`: a plain name, otherwise `object`. */
 const plain = (value: string) => (/^[A-Za-z0-9_.:-]{1,64}$/.test(value) ? `\`${value}\`` : "`object`");
@@ -50,12 +50,12 @@ export function changeHandlers(deps: HandlerDeps): Record<string, MethodHandler>
     handlers[COMMITTER[category]] = {
       description: `Commit a ${category} plan by its planId. It runs the exact statement the preview showed, bounded by that plan's cap.`,
       input: { type: "object", properties: {}, additionalProperties: false },
-      output: COMMIT_OUTPUT,
+      output: ACTION_COMMIT_OUTPUT,
       run: mapped(async (_input, call) => {
         const plan = planOf(call.plan);
         const answer = await commitChange(category, plan, withCall(deps, call));
         await emitChanged(call, "bigquery.jobs", "write");
-        return answer;
+        return { output: answer, trust: "untrusted" as const };
       }),
     };
   }

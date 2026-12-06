@@ -22,7 +22,7 @@ setup (src/index.ts)
   register                       tools, Code Mode, RPC, access rules and the bus, from that table
 ```
 
-The handlers never touch a tool, an RPC registration or a permission rule: `register` owns doors 1–3 and the generated
+The handlers never touch a tool, an RPC registration or a permission rule: `register` owns doors 1 to 3 and the generated
 access rules. A handler receives its input, the resolved `account`, the session and its signal, `call.bus`, and the
 plan when the call commits one.
 

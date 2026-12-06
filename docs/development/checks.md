@@ -45,8 +45,11 @@ python3 -m venv .venv
    `plugin-kit check` and the generated-docs check), `docs` (`mkdocs build --strict`), `actionlint`, and `install` (the
    pushed commit installed into a real OpenCode 2.4.1).
 2. `pack` installs the dependencies and runs `npm run pack`, the one stage of `npm run check` the reusable does not run.
-3. `ci` needs `plugin` and `pack`, and passes only when both passed. A called workflow reports its checks as
-   `plugin / check`, so `ci` is a job of this repository's own workflow: the name the branch rule requires.
+3. `docs` builds the site locally with `mkdocs build --strict`, so the repository's own check sees a docs job in this
+   workflow.
+4. `brand` runs `scripts/brand-guard.mjs --self-test` and then the guard, so a product name in a runtime file fails.
+5. `ci` needs `plugin`, `pack`, `docs` and `brand`, and passes only when all four passed. A called workflow reports its
+   checks as `plugin / check`, so `ci` is a job of this repository's own workflow: the name the branch rule requires.
 
 The required check on `master` is `ci`, so a site that does not build blocks the merge.
 
@@ -55,8 +58,9 @@ The required check on `master` is `ci`, so a site that does not build blocks the
 `dist/` with the packed tarball, the conformance report and `SHA256SUMS`. It checks the files against `SHA256SUMS`
 before publishing, and each sum names its file by bare name, so the check also passes in a folder a person downloads.
 
-`.github/workflows/docs.yml` calls the org's reusable docs publish workflow: it builds the site on a push to `master`
-and publishes it to <https://we-the-rebel-alliance.github.io/bigquery-plugin/>.
+`.github/workflows/docs.yml` builds the site and publishes it to
+<https://we-the-rebel-alliance.github.io/bigquery-plugin/> on a push to `master`, with `actions/deploy-pages` and its
+two build actions pinned by commit. A manual run on another branch builds and stops.
 
 See [CONTRIBUTING.md](https://github.com/we-the-rebel-alliance/bigquery-plugin/blob/master/CONTRIBUTING.md) for the
 change loop.

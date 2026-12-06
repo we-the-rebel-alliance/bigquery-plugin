@@ -14,6 +14,7 @@ const fields = (...properties: Readonly<Record<string, JsonSchema>>[]): Record<s
 
 /** A query parameter map or array; values only, never SQL. */
 const params: JsonSchema = {
+  title: "Query parameters",
   description: "Query parameters: an object for @name parameters, an array for ? parameters.",
   anyOf: [
     { type: "object", additionalProperties: true },
@@ -28,8 +29,8 @@ const byteSize: JsonSchema = {
   ],
 };
 
-const project = text(128, "The Google Cloud project; defaults to the account's billing project.");
-const location = text(64, "The BigQuery location, such as US, EU or europe-west2; BigQuery chooses when omitted.");
+const project = { ...text(128, "The Google Cloud project; defaults to the account's billing project."), title: "Project" };
+const location = { ...text(64, "The BigQuery location, such as US, EU or europe-west2; BigQuery chooses when omitted."), title: "Location" };
 
 /** A table, view or routine reference the answers carry. */
 const TABLE = {
@@ -109,6 +110,17 @@ export const COMMIT_OUTPUT: JsonSchema = {
   additionalProperties: false,
 };
 
+/** A commit's tool answer for an action: the output the act model checks, and the contract's trust mark. */
+export const ACTION_COMMIT_OUTPUT: JsonSchema = {
+  type: "object",
+  properties: {
+    output: COMMIT_OUTPUT,
+    trust: { type: "string", enum: ["untrusted"] },
+  },
+  required: ["output", "trust"],
+  additionalProperties: false,
+};
+
 /** The preview a planner answers; the register publishes these fields beside the planId it mints. */
 export const PLAN_OUTPUT: JsonSchema = {
   type: "object",
@@ -134,13 +146,13 @@ export const PLAN_OUTPUT: JsonSchema = {
 export const PLAN_INPUT: JsonSchema = {
   type: "object",
   properties: fields({
-    sql: { type: "string", minLength: 1, maxLength: 1_048_576, description: "GoogleSQL text, never legacy SQL." },
+    sql: { title: "SQL statement", type: "string", minLength: 1, maxLength: 1_048_576, description: "GoogleSQL text, never legacy SQL." },
     params,
     project,
     location,
-    maxBytes: { ...byteSize, description: "The commit's byte cap; required for a script." },
-    jobTimeoutSeconds: { type: "integer", minimum: 1, maximum: 21_600 },
-    reason: text(500, "Why, shown in the preview; required for an admin plan."),
+    maxBytes: { ...byteSize, title: "Maximum bytes billed", description: "The commit's byte cap; required for a script." },
+    jobTimeoutSeconds: { title: "Job time limit (seconds)", type: "integer", minimum: 1, maximum: 21_600 },
+    reason: { ...text(500, "Why, shown in the preview; required for an admin plan."), title: "Reason" },
   }),
   required: ["sql"],
   additionalProperties: false,
