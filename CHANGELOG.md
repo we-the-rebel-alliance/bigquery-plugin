@@ -2,7 +2,11 @@
 
 ## 0.0.0 (2026-12-06)
 
-BigQuery over its REST API as OpenCode methods, on plugin-contract v0.3.0.
+BigQuery over its REST API as OpenCode methods, on plugin-contract v0.4.1.
+
+- **Contract:** the pin moves to v0.4.1 (commit `ae5b758c92cc6652d8738ce130b766026cfbbabd`). RPC output schemas carry
+  the Standard Schema validator, so a page with `pattern` keywords answers on OpenCode 2.4.1; the sign-in page no longer
+  ships a product brand; and generated tables write `none` for an empty cell.
 
 - **Install and sign-in:** one integration per account alias (`bigquery` for `default`, `bigquery-<alias>` otherwise),
   with Google OAuth. Read and write levels; a `token` profile reads a short-lived access token from an

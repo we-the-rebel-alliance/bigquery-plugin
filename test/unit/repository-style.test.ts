@@ -283,10 +283,28 @@ describe("repository style", () => {
     expect(read("mkdocs.yml"), "mkdocs.yml names a font host").not.toMatch(fontHost);
   });
 
-  test("the contract resolves over https, with no workaround", () => {
-    const lock = read("package-lock.json");
-    expect(lock).toContain("git+https://github.com/we-the-rebel-alliance/plugin-contract.git");
-    expect(lock, "the lockfile still resolves the contract over ssh").not.toContain("git+ssh://");
+  test("the contract pin, the lockfile and the pages that name it agree over https", () => {
+    const pkg = JSON.parse(read("package.json")) as { devDependencies?: Record<string, string> };
+    const spec = pkg.devDependencies?.["@we-the-rebel-alliance/plugin-contract"] ?? "";
+    expect(spec, "package.json does not pin the contract").toContain("git+https://github.com/we-the-rebel-alliance/plugin-contract.git#");
+    expect(spec, "package.json resolves the contract over ssh").not.toContain("git+ssh://");
+    const tag = /#(v\d+\.\d+\.\d+)$/.exec(spec)?.[1];
+    expect(tag, `package.json names no contract tag: ${spec}`).toBeDefined();
+    if (tag === undefined) return;
+    const lockText = read("package-lock.json");
+    expect(lockText).toContain("git+https://github.com/we-the-rebel-alliance/plugin-contract.git");
+    expect(lockText, "the lockfile still resolves the contract over ssh").not.toContain("git+ssh://");
+    const lock = JSON.parse(lockText) as { packages?: Record<string, { version?: string; resolved?: string }> };
+    const entry = lock.packages?.["node_modules/@we-the-rebel-alliance/plugin-contract"];
+    expect(entry?.version, "the lockfile names another contract version").toBe(tag.slice(1));
+    const commit = /#([0-9a-f]{40})$/.exec(entry?.resolved ?? "")?.[1];
+    expect(commit, "the lockfile records no contract commit").toBeDefined();
+    if (commit === undefined) return;
+    for (const path of ["README.md", "docs/reference/contract.md"]) {
+      const text = read(path);
+      expect(text, `${path} does not name ${tag}`).toContain(tag);
+      expect(text, `${path} does not name ${commit}`).toContain(commit);
+    }
     for (const path of [".npmrc", CI, RELEASE, DOCS]) {
       if (existsSync(new URL(path, REPO))) {
         expect(read(path), `${path} works around the contract's URL`).not.toContain("insteadOf");

@@ -6,7 +6,7 @@ cursor. `plugin-kit docs` writes the table below from `capabilities.sources`; ed
 <!-- generated:automations -->
 | Source | Method | Provider floor | Suggested | Signals |
 |---|---|---|---|---|
-| `bigquery.jobs` | `tools.bigquery.events_list` | — | 5 min | `bus` |
+| `bigquery.jobs` | `tools.bigquery.events_list` | none | 5 min | `bus` |
 <!-- /generated:automations -->
 
 ## A timer that reads new jobs
