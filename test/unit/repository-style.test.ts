@@ -210,10 +210,10 @@ describe("repository style", () => {
     expect(existsSync(new URL(".github/CODEOWNERS", REPO)), "CODEOWNERS is missing").toBe(true);
   });
 
-  test("the package is private, version 0.0.0, and its description is in house style", () => {
+  test("the package is private, version 0.0.3, and its description is in house style", () => {
     const pkg = JSON.parse(read("package.json")) as { private?: boolean; description?: string; version?: string };
     expect(pkg.private, "package.json is not private").toBe(true);
-    expect(pkg.version, "the package is not 0.0.0").toBe("0.0.0");
+    expect(pkg.version, "the package is not 0.0.3").toBe("0.0.3");
     const description = pkg.description ?? "";
     expect(description, "the description is empty").not.toBe("");
     expect(description.length, "the description is longer than 120 characters").toBeLessThanOrEqual(120);

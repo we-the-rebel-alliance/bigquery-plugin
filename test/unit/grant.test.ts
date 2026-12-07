@@ -17,7 +17,7 @@ const ACCOUNT = "work";
 const TOKEN_ENV = ["BQ", "TOKEN"].join("_");
 const TEST_TOKEN = ["test", "token"].join("-");
 const OPTIONS = { access: "all", accounts: { work: { mode: "token", tokenEnv: TOKEN_ENV, billingProject: "alpha-analytics" } } };
-const installed = { package: packageFile.name, version: "0.0.0", directory: process.cwd(), manifest, hash: manifestHash(manifest) };
+const installed = { package: packageFile.name, version: "0.0.3", directory: process.cwd(), manifest, hash: manifestHash(manifest) };
 const originalFetch = globalThis.fetch;
 
 interface RpcHandler {
