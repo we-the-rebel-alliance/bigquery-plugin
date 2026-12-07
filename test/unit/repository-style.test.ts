@@ -241,7 +241,7 @@ describe("repository style", () => {
       if (!/\.(?:md|ts|js|mjs|json|yml|yaml|css|html|txt)$/.test(path)) return;
       for (const [line, value] of text(path).split("\n").entries()) if (brand.test(value)) found.push(`${path}:${line + 1}`);
     };
-    for (const path of ["README.md", "AGENTS.md", "CONTRIBUTING.md", "CHANGELOG.md", "package.json", "mkdocs.yml"]) scan(path);
+    for (const path of ["README.md", "AGENTS.md", "CONTRIBUTING.md", "CHANGELOG.md", "package.json", "mkdocs.yml", "dist/index.js"]) scan(path);
     for (const root of roots) {
       for (const path of readdirSync(new URL(`${root}/`, REPO), { recursive: true }).map(String)) {
         if (path.endsWith(".woff2")) continue;
@@ -283,23 +283,24 @@ describe("repository style", () => {
     expect(read("mkdocs.yml"), "mkdocs.yml names a font host").not.toMatch(fontHost);
   });
 
-  test("the contract pin, the lockfile and the pages that name it agree over https", () => {
+  test("the contract pin, lockfile, installed package and notice name v0.4.1 at its commit over https", () => {
+    const tag = "v0.4.1";
+    const version = "0.4.1";
+    const commit = "ae5b758c92cc6652d8738ce130b766026cfbbabd";
+    const name = "@we-the-rebel-alliance/plugin-contract";
+    const url = "git+https://github.com/we-the-rebel-alliance/plugin-contract.git";
     const pkg = JSON.parse(read("package.json")) as { devDependencies?: Record<string, string> };
-    const spec = pkg.devDependencies?.["@we-the-rebel-alliance/plugin-contract"] ?? "";
-    expect(spec, "package.json does not pin the contract").toContain("git+https://github.com/we-the-rebel-alliance/plugin-contract.git#");
-    expect(spec, "package.json resolves the contract over ssh").not.toContain("git+ssh://");
-    const tag = /#(v\d+\.\d+\.\d+)$/.exec(spec)?.[1];
-    expect(tag, `package.json names no contract tag: ${spec}`).toBeDefined();
-    if (tag === undefined) return;
+    expect(pkg.devDependencies?.[name], "package.json names another contract pin").toBe(`${url}#${tag}`);
     const lockText = read("package-lock.json");
-    expect(lockText).toContain("git+https://github.com/we-the-rebel-alliance/plugin-contract.git");
-    expect(lockText, "the lockfile still resolves the contract over ssh").not.toContain("git+ssh://");
-    const lock = JSON.parse(lockText) as { packages?: Record<string, { version?: string; resolved?: string }> };
-    const entry = lock.packages?.["node_modules/@we-the-rebel-alliance/plugin-contract"];
-    expect(entry?.version, "the lockfile names another contract version").toBe(tag.slice(1));
-    const commit = /#([0-9a-f]{40})$/.exec(entry?.resolved ?? "")?.[1];
-    expect(commit, "the lockfile records no contract commit").toBeDefined();
-    if (commit === undefined) return;
+    expect(lockText, "the lockfile keeps an ssh URL").not.toContain("ssh://");
+    const lock = JSON.parse(lockText) as { packages?: Record<string, { version?: string; resolved?: string; devDependencies?: Record<string, string> }> };
+    expect(lock.packages?.[""]?.devDependencies?.[name], "the lockfile's root pin differs").toBe(`${url}#${tag}`);
+    const entry = lock.packages?.[`node_modules/${name}`];
+    expect(entry?.version, "the lockfile names another contract version").toBe(version);
+    expect(entry?.resolved, "the lockfile records another contract commit or URL").toBe(`${url}#${commit}`);
+    const installed = JSON.parse(read(`node_modules/${name}/package.json`)) as { version?: string };
+    expect(installed.version, "the installed contract is not 0.4.1").toBe(version);
+    expect(read("NOTICE"), "NOTICE does not name the installed contract").toContain(`## ${name} ${version} (MIT)`);
     for (const path of ["README.md", "docs/reference/contract.md"]) {
       const text = read(path);
       expect(text, `${path} does not name ${tag}`).toContain(tag);
@@ -309,6 +310,21 @@ describe("repository style", () => {
       if (existsSync(new URL(path, REPO))) {
         expect(read(path), `${path} works around the contract's URL`).not.toContain("insteadOf");
       }
+    }
+  });
+
+  test("no em or en dash appears in README or a docs page", () => {
+    const pages = [
+      "README.md",
+      ...readdirSync(new URL("docs/", REPO), { recursive: true })
+        .map(String)
+        .filter((path) => path.endsWith(".md"))
+        .map((path) => `docs/${path}`),
+    ];
+    for (const page of pages) {
+      const text = read(page);
+      expect(text, `${page} carries an em dash`).not.toContain("\u2014");
+      expect(text, `${page} carries an en dash`).not.toContain("\u2013");
     }
   });
 });
