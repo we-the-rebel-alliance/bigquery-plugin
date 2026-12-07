@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { type ActGrant, type ActHost, type ActRequest, act } from "@we-the-rebel-alliance/plugin-contract/act";
 import { manifestHash } from "@we-the-rebel-alliance/plugin-contract/manifest";
 import { describe, expect, test } from "vitest";
-import { CANCEL_INPUT, PLAN_INPUT, SAVE_INPUT } from "../../src/handlers/schemas.js";
+import { CANCEL_INPUT, CANCEL_OUTPUT, PLAN_INPUT, SAVE_ACTION_OUTPUT, SAVE_INPUT } from "../../src/handlers/schemas.js";
 import { manifest } from "../../src/manifest.js";
 
 const INPUTS = {
@@ -86,6 +86,11 @@ describe("declared actions", () => {
       expect(manifest.methods[action!.commit]?.commits).toBe(action!.preview);
       expect(manifest.methods[action!.commit]?.class).not.toBe("read");
     }
+  });
+
+  test("the cancel and save actions declare the same output as their handlers", () => {
+    expect(manifest.actions.find((action) => action.id === "bigquery.cancel")?.output).toEqual(CANCEL_OUTPUT);
+    expect(manifest.actions.find((action) => action.id === "bigquery.save")?.output).toEqual(SAVE_ACTION_OUTPUT);
   });
 
   test("every action input is the planner's input, and every field is titled", () => {

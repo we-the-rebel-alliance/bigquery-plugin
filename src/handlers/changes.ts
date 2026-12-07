@@ -81,7 +81,7 @@ export function changeHandlers(deps: HandlerDeps): Record<string, MethodHandler>
   handlers["plan_cancel"] = {
     description: "Plan cancelling a job this plugin started: a Read account may cancel only the plugin's read jobs. Changes nothing until cancel commits it.",
     input: CANCEL_INPUT,
-    output: PLAN_OUTPUT,
+    output: CANCEL_OUTPUT,
     run: mapped(async (input, call) => {
       const context = withCall(deps, call);
       const { ref, found, shown } = await cancellable(input as unknown as CancelInput, context);

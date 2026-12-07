@@ -20,7 +20,7 @@ import { locationOf, projectOf, settingsOf } from "../guards/settings.js";
 import type { JobStatus, ResultPage } from "../ports.js";
 import { mapped } from "../refusals.js";
 import { type HandlerContext, type HandlerDeps, withCall } from "./context.js";
-import { commitOutput, PLAN_OUTPUT, SAVE_INPUT, SAVE_OUTPUT } from "./schemas.js";
+import { commitOutput, SAVE_ACTION_OUTPUT, SAVE_INPUT, SAVE_OUTPUT } from "./schemas.js";
 
 const expired = () => new BigQueryError("RESULTS_EXPIRED", "The job's result table is gone", "Run the query again; a result table expires 24 hours after the original run.");
 
@@ -166,7 +166,7 @@ export function fileHandlers(deps: HandlerDeps): Record<"plan_save" | "save", Me
     plan_save: {
       description: "Plan writing a finished query's results to a local CSV, JSONL or Parquet file: the path, the format and the job, with no file written.",
       input: SAVE_INPUT,
-      output: PLAN_OUTPUT,
+      output: SAVE_ACTION_OUTPUT,
       run: mapped(async (input, call) => plan(input as unknown as SaveInput, withCall(deps, call))),
     },
     save: {
