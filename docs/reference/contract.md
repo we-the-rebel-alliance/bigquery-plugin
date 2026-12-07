@@ -27,8 +27,8 @@ asks every repository to state the same five lines; this page is the full versio
 
 - **Consumes:** from other repositories and the vendor:
 
-  - [`@we-the-rebel-alliance/plugin-contract`](https://github.com/we-the-rebel-alliance/plugin-contract) v0.3.0,
-    pinned in `package-lock.json` to commit `7c0355ac659f09665e3322cc0b4867cc483afd14`. It is a development
+  - [`@we-the-rebel-alliance/plugin-contract`](https://github.com/we-the-rebel-alliance/plugin-contract) v0.4.1,
+    pinned in `package-lock.json` to commit `ae5b758c92cc6652d8738ce130b766026cfbbabd`. It is a development
     dependency; the runtime modules the plugin uses are bundled into `dist/index.js`.
   - OpenCode's `@opencode/plugin` 2.4.1 host API, pinned exactly in `devDependencies`; the plugin accepts hosts from
     2.4.1 to below 2.5.0 and is tested on 2.4.1.

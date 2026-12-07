@@ -7,14 +7,14 @@ the table; edit the schema in `package.json`, never the table.
 | Option | Type | Default | Description |
 |---|---|---|---|
 | `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do: everything, reads with each change asking, or reads only. |
-| `accounts` | object | — | One profile per account alias, such as work and personal. Each alias signs in to its own integration. |
+| `accounts` | object | none | One profile per account alias, such as work and personal. Each alias signs in to its own integration. |
 | `allowUntestedHost` | boolean | `false` | Start outside the tested OpenCode range. |
-| `oauthClient` | object | — | A Desktop OAuth client for every account, when a profile names none. |
-| `redirectUri` | string | — | The OAuth redirect URI, when the plugin cannot open its own loopback listener. |
-| `callbackPort` | integer | — | The loopback port the OAuth redirect listens on; required with redirectUri. |
+| `oauthClient` | object | none | A Desktop OAuth client for every account, when a profile names none. |
+| `redirectUri` | string | none | The OAuth redirect URI, when the plugin cannot open its own loopback listener. |
+| `callbackPort` | integer | none | The loopback port the OAuth redirect listens on; required with redirectUri. |
 | `maxBytesBilled` | integer \| string | `"10GiB"` | The byte cap on a query unless the call passes maxBytes: a whole number or a size such as 10GiB. |
 | `maxBytesCeiling` | integer \| string | `"100GiB"` | The most a call may raise the byte cap to, as a whole number or a size such as 100GiB. |
-| `budget` | object | — | A spend budget counted from what Google billed: daily or per session bytes, and whether to refuse or warn. |
+| `budget` | object | none | A spend budget counted from what Google billed: daily or per session bytes, and whether to refuse or warn. |
 | `onDemandUsdPerTiB` | number | `6.25` | The on-demand price per TiB scanned, for the cost a call reports; Google's list price is 6.25. |
 | `maxRows` | integer | `50` | Rows a query returns to the model unless the call asks for another count. |
 | `maxInlineBytes` | integer \| string | `"32KiB"` | The most bytes of rows one answer carries to the model; more rows are saved to a file instead. |
@@ -29,7 +29,7 @@ the table; edit the schema in `package.json`, never the table.
 | `uncappedReads` | `ask` \| `refuse` | `"ask"` | ask lets a read the byte cap cannot bound run from a plan; refuse always refuses it. |
 | `policyTagged` | `withhold` \| `allow` | `"withhold"` | Whether rows from policy-tagged columns are withheld from the model or allowed. |
 | `savedQueries` | object | `{}` | The saved queries the bigquery.saved source may run, by name: their SQL, project, location, cap and whether a cache hit is allowed. |
-| `querySource` | object | — | Limits on the bigquery.query source: the byte cap on one read of app-supplied SQL, never above maxBytesCeiling, and whether a query BigQuery cannot serve from its cache may run at all. |
+| `querySource` | object | none | Limits on the bigquery.query source: the byte cap on one read of app-supplied SQL, never above maxBytesCeiling, and whether a query BigQuery cannot serve from its cache may run at all. |
 | `admin` | object | `{"enabled":true,"requireReason":true}` | Admin statements (reservations, capacity, connections, IAM): whether they may be planned, and whether a reason is required. |
 <!-- /generated:configuration -->
 

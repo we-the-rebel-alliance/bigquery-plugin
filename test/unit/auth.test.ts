@@ -4,7 +4,7 @@ import { authorizeGoogle } from "../../src/auth/google.js";
 import { resolveRedirect } from "../../src/auth/redirect.js";
 
 describe("sign-in page", () => {
-  test("the callback answer carries the brand and no other product", async () => {
+  test("the callback answer carries no product brand", async () => {
     const authorization = await authorizeGoogle({
       alias: "default",
       client: { clientId: "test.apps.googleusercontent.com" },
@@ -19,7 +19,7 @@ describe("sign-in page", () => {
     expect(page).toBe(
       signInPage({ title: "Sign-in failed", body: "The OAuth state did not match. Start the sign-in again." }),
     );
-    const otherProducts = new RegExp(`\\b(?:${["jel" + "ly", "ru" + "ne"].join("|")})\\b`, "i");
+    const otherProducts = new RegExp(`\\b(?:${["jel" + "ly", "toq" + "an", "ru" + "ne"].join("|")})\\b`, "i");
     expect(page).not.toMatch(otherProducts);
     await authorization.callback.catch(() => undefined);
   });
