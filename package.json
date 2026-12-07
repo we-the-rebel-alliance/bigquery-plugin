@@ -947,6 +947,12 @@
             },
             "next": {
               "type": "string"
+            },
+            "trust": {
+              "type": "string",
+              "enum": [
+                "untrusted"
+              ]
             }
           },
           "additionalProperties": true
@@ -1103,6 +1109,12 @@
             },
             "next": {
               "type": "string"
+            },
+            "trust": {
+              "type": "string",
+              "enum": [
+                "untrusted"
+              ]
             }
           },
           "additionalProperties": true
@@ -1259,6 +1271,12 @@
             },
             "next": {
               "type": "string"
+            },
+            "trust": {
+              "type": "string",
+              "enum": [
+                "untrusted"
+              ]
             }
           },
           "additionalProperties": true
@@ -1415,6 +1433,12 @@
             },
             "next": {
               "type": "string"
+            },
+            "trust": {
+              "type": "string",
+              "enum": [
+                "untrusted"
+              ]
             }
           },
           "additionalProperties": true
@@ -1571,6 +1595,12 @@
             },
             "next": {
               "type": "string"
+            },
+            "trust": {
+              "type": "string",
+              "enum": [
+                "untrusted"
+              ]
             }
           },
           "additionalProperties": true
@@ -1610,85 +1640,43 @@
           "additionalProperties": false
         },
         "output": {
-          "title": "Change result",
           "type": "object",
           "properties": {
-            "kind": {
-              "type": "string"
-            },
-            "category": {
-              "type": "string"
-            },
-            "statementType": {
-              "type": "string"
-            },
-            "targets": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "referenced": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "bytes": {
-              "type": "number"
-            },
-            "accuracy": {
-              "type": "string"
-            },
-            "usd": {
-              "type": "number"
-            },
-            "capBytes": {
-              "type": "number"
-            },
-            "bound": {
-              "type": "string"
-            },
-            "reason": {
-              "type": "string"
-            },
-            "warnings": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "state": {
-              "type": "string"
-            },
             "job": {
               "type": "object",
-              "additionalProperties": true
+              "properties": {
+                "project": {
+                  "type": "string"
+                },
+                "jobId": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "project",
+                "jobId",
+                "location"
+              ],
+              "additionalProperties": false
             },
-            "affectedRows": {
-              "type": "integer"
-            },
-            "ddlOperation": {
+            "jobState": {
               "type": "string"
             },
-            "bytesProcessed": {
-              "type": "number"
-            },
-            "bytesBilled": {
-              "type": "number"
-            },
-            "costUsd": {
-              "type": "number"
-            },
-            "cacheHit": {
-              "type": "boolean"
-            },
-            "next": {
-              "type": "string"
+            "trust": {
+              "type": "string",
+              "enum": [
+                "untrusted"
+              ]
             }
           },
-          "additionalProperties": true
+          "required": [
+            "job",
+            "trust"
+          ],
+          "additionalProperties": false
         }
       },
       {
@@ -1746,85 +1734,60 @@
           "additionalProperties": false
         },
         "output": {
-          "title": "Change result",
           "type": "object",
           "properties": {
-            "kind": {
+            "path": {
               "type": "string"
             },
-            "category": {
-              "type": "string"
-            },
-            "statementType": {
-              "type": "string"
-            },
-            "targets": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "referenced": {
-              "type": "array",
-              "items": {
-                "type": "string"
-              }
-            },
-            "bytes": {
-              "type": "number"
-            },
-            "accuracy": {
-              "type": "string"
-            },
-            "usd": {
-              "type": "number"
-            },
-            "capBytes": {
-              "type": "number"
-            },
-            "bound": {
-              "type": "string"
-            },
-            "reason": {
-              "type": "string"
-            },
-            "warnings": {
-              "type": "array",
-              "items": {
-                "type": "object",
-                "additionalProperties": true
-              }
-            },
-            "state": {
-              "type": "string"
+            "format": {
+              "type": "string",
+              "enum": [
+                "csv",
+                "jsonl",
+                "parquet"
+              ]
             },
             "job": {
               "type": "object",
-              "additionalProperties": true
+              "properties": {
+                "project": {
+                  "type": "string"
+                },
+                "jobId": {
+                  "type": "string"
+                },
+                "location": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "project",
+                "jobId",
+                "location"
+              ],
+              "additionalProperties": false
             },
-            "affectedRows": {
+            "rows": {
               "type": "integer"
             },
-            "ddlOperation": {
+            "bytes": {
+              "type": "integer"
+            },
+            "sha256": {
               "type": "string"
             },
-            "bytesProcessed": {
-              "type": "number"
-            },
-            "bytesBilled": {
-              "type": "number"
-            },
-            "costUsd": {
-              "type": "number"
-            },
-            "cacheHit": {
-              "type": "boolean"
-            },
-            "next": {
-              "type": "string"
+            "trust": {
+              "type": "string",
+              "enum": [
+                "untrusted"
+              ]
             }
           },
-          "additionalProperties": true
+          "required": [
+            "path",
+            "trust"
+          ],
+          "additionalProperties": false
         }
       }
     ],

@@ -544,3 +544,19 @@ export const SAVE_OUTPUT: JsonSchema = {
   required: ["path", "trust"],
   additionalProperties: false,
 };
+
+/** The save action's answer: the preview's path, format, job and row count, or the commit's written file. */
+export const SAVE_ACTION_OUTPUT: JsonSchema = {
+  type: "object",
+  properties: {
+    path: { type: "string" },
+    format: { type: "string", enum: ["csv", "jsonl", "parquet"] },
+    job: JOB,
+    rows: { type: "integer" },
+    bytes: { type: "integer" },
+    sha256: { type: "string" },
+    trust: { type: "string", enum: ["untrusted"] },
+  },
+  required: ["path", "trust"],
+  additionalProperties: false,
+};

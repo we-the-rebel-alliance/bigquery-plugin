@@ -4,8 +4,11 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 
-const NAMES = ["jel" + "ly", "toq" + "an", "ru" + "ne"];
-const BRAND = new RegExp(`\\b(?:${NAMES.join("|")})[-\\w.+]*`, "i");
+const NAMES = ["jel" + "ly", "toq" + "an"];
+const THIRD = "ru" + "ne";
+// The first two names match as the organisation's guard matches them, including a name joined by an underscore. The
+// third keeps its letter guard, so the ordinary word for trimming a tree is not a finding.
+const BRAND = new RegExp(`(?:${NAMES.join("|")})[-\\w.+]*|(?<![A-Za-z])${THIRD}[-\\w.+]*`, "i");
 const RUNTIME = /\.(?:ts|js|mjs|cjs|json|ya?ml|html|css|sql)$/;
 const SKIP = /(?:^|\/)(?:dist|test|fixtures|docs|node_modules)(?:\/|$)|(?:^|\/)(?:package-lock\.json|pnpm-lock\.yaml|yarn\.lock|bun\.lockb)$/;
 
@@ -33,11 +36,18 @@ if (process.argv.includes("--self-test")) {
     console.error("brand-guard: the self-test found a name in clean text");
     process.exit(1);
   }
+  if (findings(`src/${["toq", "an"].join("")}/file.ts`).length !== 1) {
+    console.error("brand-guard: the self-test did not find the planted name in a path");
+    process.exit(1);
+  }
   console.log("brand-guard: self-test ok");
   process.exit(0);
 }
 
-const found = runtimeFiles().flatMap((path) => findings(readFileSync(path, "utf8")).map((line) => `${path}:${line}`));
+const found = runtimeFiles().flatMap((path) => [
+  ...findings(path).map((line) => `${path}:${line} in its path`),
+  ...findings(readFileSync(path, "utf8")).map((line) => `${path}:${line}`),
+]);
 if (found.length > 0) {
   for (const where of found) console.error(`brand-guard: ${where} names a product of ours`);
   process.exit(1);

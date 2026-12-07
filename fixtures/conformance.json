@@ -645,7 +645,7 @@
       "preview": {
         "answer": {
           "output": {
-            "path": "<redacted:home>",
+            "path": "<redacted:home>/results.jsonl",
             "format": "jsonl",
             "job": {
               "project": "alpha-analytics",
@@ -656,7 +656,7 @@
             "trust": "untrusted"
           },
           "changes": [
-            "Write the result of job oc_00000000-0000-4000-8000-000000000001 to <redacted:home> as jsonl."
+            "Write the result of job oc_00000000-0000-4000-8000-000000000001 to <redacted:home>/results.jsonl as jsonl."
           ],
           "trust": "untrusted"
         }
@@ -664,7 +664,7 @@
       "commit": {
         "answer": {
           "output": {
-            "path": "<redacted:home>",
+            "path": "<redacted:home>/results.jsonl",
             "rows": 2,
             "bytes": 115,
             "sha256": "6ccea75879d30832766e394f30e9ffd8206e6885d34a8fdfaf4568058310caff",

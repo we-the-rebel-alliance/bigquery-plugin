@@ -1,7 +1,9 @@
 // Records `fixtures/conformance.json` from two synthetic accounts through the plugin's own handlers, over the fake
 // Google hosts (test/support/google.ts). The kit replays this file; `plugin-kit record` redacts it. Every value is
 // invented, and the fixed clock (test/support/time.ts) makes a second run byte-identical.
-import { readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { accountsOf, resolveAccount } from "@we-the-rebel-alliance/plugin-contract/accounts";
 import { describe, expect, test } from "vitest";
 import { harness, testBus, testCall } from "../support/harness.js";
@@ -22,7 +24,8 @@ async function refusalOf(run: Promise<unknown>): Promise<{ code: string; message
 
 describe("conformance fixture", () => {
   test("records what two synthetic accounts answer", async () => {
-    const h = harness();
+    const tempDir = mkdtempSync(join(tmpdir(), "bigquery-conformance-"));
+    const h = harness({ resultsDir: tempDir, allowedRoots: [tempDir] });
     const plan = accountsOf(h.manifest, h.options as unknown as Record<string, unknown>);
     expect(plan.ok).toBe(true);
     const profiles = plan.ok ? plan.value.accounts : [];
@@ -50,7 +53,7 @@ describe("conformance fixture", () => {
       { id: "bigquery.delete", preview: "plan_delete", commit: "delete", input: { sql: "DELETE FROM `alpha-analytics.sales.orders` WHERE order_id = 1" } },
       { id: "bigquery.admin", preview: "plan_admin", commit: "admin", input: { sql: "CREATE RESERVATION `alpha-analytics.us.daily`", reason: "the conformance recording" } },
       { id: "bigquery.cancel", preview: "plan_cancel", commit: "cancel", input: { jobId: "oc_00000000-0000-4000-8000-000000000001" } },
-      { id: "bigquery.save", preview: "plan_save", commit: "save", input: { jobId: "oc_00000000-0000-4000-8000-000000000001", path: ".bigquery/results/results.jsonl", format: "jsonl", overwrite: true } },
+      { id: "bigquery.save", preview: "plan_save", commit: "save", input: { jobId: "oc_00000000-0000-4000-8000-000000000001", path: join(tempDir, "results.jsonl"), format: "jsonl", overwrite: true } },
     ] as const;
     const actions: Array<Record<string, unknown>> = [];
     for (const entry of actionCases) {
@@ -70,6 +73,10 @@ describe("conformance fixture", () => {
       });
     }
     expect(new Set(h.emissions.map((emission) => emission.event))).toEqual(new Set(["changed"]));
+    // The save plan names the temporary folder it wrote in. Record it in the kit's redacted form, so the fixture is
+    // byte-identical in every checkout instead of carrying this machine's home path.
+    const scrub = (value: unknown): unknown => JSON.parse(JSON.stringify(value).split(tempDir).join("<redacted:home>")) as unknown;
+    const recordedActions = actions.map((entry) => (entry["id"] === "bigquery.save" ? (scrub(entry) as Record<string, unknown>) : entry));
 
     const status = (await h.handlers.status!.run({}, testCall("default"))) as Record<string, unknown>;
     const probeJobs = (await h.handlers.probe!.run({ source: "jobs" }, testCall("work"))) as Record<string, unknown>;
@@ -116,7 +123,7 @@ describe("conformance fixture", () => {
         },
       },
       events: { emitted: [...new Set(h.emissions.map((emission) => emission.event))], status },
-      actions,
+      actions: recordedActions,
       ...(previous.grants === undefined ? {} : { grants: previous.grants }),
       rpc: {
         inputs: {
@@ -132,6 +139,7 @@ describe("conformance fixture", () => {
     };
 
     writeFileSync(FIXTURE, `${JSON.stringify(fixture, null, 2)}\n`, "utf8");
+    rmSync(tempDir, { recursive: true, force: true });
     expect((work.events as unknown[]).length).toBeGreaterThan(0);
   });
 });

@@ -230,8 +230,9 @@ describe("repository style", () => {
 
   test("no brand word appears in the repository, and no forbidden-allow exception names one", () => {
     // Built from pieces so this test's own source carries no brand word.
-    const names = ["jel" + "ly", "toq" + "an", "ru" + "ne"];
-    const brand = new RegExp(`\\b(?:${names.join("|")})[-\\w.+]*`, "i");
+    const names = ["jel" + "ly", "toq" + "an"];
+    const third = "ru" + "ne";
+    const brand = new RegExp(`(?:${names.join("|")})[-\\w.+]*|(?<![A-Za-z])${third}[-\\w.+]*`, "i");
     const roots = ["src", "test", "docs", "skills", "scripts", ".github"];
     const text = (path: string) => readFileSync(new URL(path, REPO), "utf8");
     const found: string[] = [];

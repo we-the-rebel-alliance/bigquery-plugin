@@ -104,6 +104,15 @@ describe("declared actions", () => {
     const recorded = fixture.actions ?? [];
     expect(recorded.map((entry) => entry.id).sort()).toEqual(manifest.actions.map((action) => action.id).sort());
     for (const entry of recorded) {
+      const action = manifest.actions.find((candidate) => candidate.id === entry.id);
+      expect(action, entry.id).toBeDefined();
+      const properties = (action!.output["properties"] ?? {}) as Record<string, unknown>;
+      for (const phase of ["preview", "commit"] as const) {
+        const answer = phase === "preview" ? entry.preview?.answer : entry.commit?.answer;
+        for (const key of Object.keys((answer?.["output"] ?? {}) as Record<string, unknown>)) {
+          expect(properties, `${entry.id} ${phase} output.${key} is not declared`).toHaveProperty(key);
+        }
+      }
       const preview = await act(replayHost(entry), {
         installed,
         action: entry.id,
