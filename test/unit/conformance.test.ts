@@ -1,6 +1,7 @@
-// Records `fixtures/conformance.json` from two synthetic accounts through the plugin's own handlers, over the fake
-// Google hosts (test/support/google.ts). The kit replays this file; `plugin-kit record` redacts it. Every value is
-// invented, and the fixed clock (test/support/time.ts) makes a second run byte-identical.
+// Checks `fixtures/conformance.json` against what two synthetic accounts answer through the plugin's own handlers, over
+// the fake Google hosts (test/support/google.ts). A normal test run reads the committed fixture and never writes it. Set
+// `RECORD_CONFORMANCE=1` to rewrite it, then run `npx plugin-kit record` to redact it. Every value is invented, and the
+// fixed clock (test/support/time.ts) makes a second recording byte-identical.
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -23,7 +24,7 @@ async function refusalOf(run: Promise<unknown>): Promise<{ code: string; message
 }
 
 describe("conformance fixture", () => {
-  test("records what two synthetic accounts answer", async () => {
+  test("matches what two synthetic accounts answer", async () => {
     const tempDir = mkdtempSync(join(tmpdir(), "bigquery-conformance-"));
     const h = harness({ resultsDir: tempDir, allowedRoots: [tempDir] });
     const plan = accountsOf(h.manifest, h.options as unknown as Record<string, unknown>);
@@ -138,8 +139,13 @@ describe("conformance fixture", () => {
       },
     };
 
-    writeFileSync(FIXTURE, `${JSON.stringify(fixture, null, 2)}\n`, "utf8");
     rmSync(tempDir, { recursive: true, force: true });
+    if (process.env.RECORD_CONFORMANCE === "1") {
+      writeFileSync(FIXTURE, `${JSON.stringify(fixture, null, 2)}\n`, "utf8");
+    } else {
+      const committed = JSON.parse(readFileSync(FIXTURE, "utf8")) as unknown;
+      expect(committed, "fixtures/conformance.json differs; run RECORD_CONFORMANCE=1 with the conformance test, then plugin-kit record").toEqual(fixture);
+    }
     expect((work.events as unknown[]).length).toBeGreaterThan(0);
   });
 });

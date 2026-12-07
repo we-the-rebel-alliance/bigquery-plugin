@@ -31,7 +31,8 @@ getting started, guides, reference and development.
 1. Edit `capabilities` in `package.json`: a method, source or action, with its class, operations, accounts and cost.
 2. Write the handler in `src/handlers/`; put the provider call in `src/provider/`.
 3. Add a unit test, then record fixtures for two accounts:
-   `npx plugin-kit record --account <alias>` redacts `fixtures/conformance.json` after the plugin's tests write it.
+   `RECORD_CONFORMANCE=1 npx vitest run test/unit/conformance.test.ts` rewrites `fixtures/conformance.json`, and
+   `npx plugin-kit record --account <alias>` redacts it. A normal `npm test` only reads it.
 4. Run `npx plugin-kit docs` to regenerate the generated doc sections, then `npm run check`.
 5. Describe the change in `docs/capabilities.md` and, if agents use it, in `skills/bigquery/SKILL.md`.
 
