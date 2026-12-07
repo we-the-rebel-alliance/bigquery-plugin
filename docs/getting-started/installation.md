@@ -6,10 +6,10 @@ bundle, and there is no `bq` binary to install.
 ## Install the plugin
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.0
+opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.3
 ```
 
-A release is a tag, so `#v0.0.0` pins the version; see [Releases](https://github.com/we-the-rebel-alliance/bigquery-plugin/releases)
+A release is a tag, so `#v0.0.3` pins the version; see [Releases](https://github.com/we-the-rebel-alliance/bigquery-plugin/releases)
 for the current tag.
 
 ## Sign in
@@ -23,7 +23,7 @@ for the current tag.
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.0",
+      "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.3",
       "options": { "accounts": { "default": { "billingProject": "my-project-1234" } } }
     }
   ]

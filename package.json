@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/bigquery-plugin",
-  "version": "0.0.0",
+  "version": "0.0.3",
   "private": true,
   "description": "BigQuery's REST API as OpenCode tools: datasets, tables, capped queries, saved results and planned changes",
   "keywords": [
