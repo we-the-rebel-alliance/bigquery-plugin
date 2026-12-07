@@ -1,7 +1,10 @@
-// Records `fixtures/conformance.json` from two synthetic accounts through the plugin's own handlers, over the fake
-// Google hosts (test/support/google.ts). The kit replays this file; `plugin-kit record` redacts it. Every value is
-// invented, and the fixed clock (test/support/time.ts) makes a second run byte-identical.
-import { writeFileSync } from "node:fs";
+// Checks `fixtures/conformance.json` against what two synthetic accounts answer through the plugin's own handlers, over
+// the fake Google hosts (test/support/google.ts). A normal test run reads the committed fixture and never writes it. Set
+// `RECORD_CONFORMANCE=1` to rewrite it, then run `npx plugin-kit record` to redact it. Every value is invented, and the
+// fixed clock (test/support/time.ts) makes a second recording byte-identical.
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { accountsOf, resolveAccount } from "@we-the-rebel-alliance/plugin-contract/accounts";
 import { describe, expect, test } from "vitest";
 import { harness, testBus, testCall } from "../support/harness.js";
@@ -21,8 +24,9 @@ async function refusalOf(run: Promise<unknown>): Promise<{ code: string; message
 }
 
 describe("conformance fixture", () => {
-  test("records what two synthetic accounts answer", async () => {
-    const h = harness();
+  test("matches what two synthetic accounts answer", async () => {
+    const tempDir = mkdtempSync(join(tmpdir(), "bigquery-conformance-"));
+    const h = harness({ resultsDir: tempDir, allowedRoots: [tempDir] });
     const plan = accountsOf(h.manifest, h.options as unknown as Record<string, unknown>);
     expect(plan.ok).toBe(true);
     const profiles = plan.ok ? plan.value.accounts : [];
@@ -40,11 +44,40 @@ describe("conformance fixture", () => {
     const crossed = await refusalOf(eventsList.run({ source: "jobs", cursor: work.cursor }, testCall("personal")));
     expect(crossed.code).toBe("CURSOR_INVALID");
 
-    // A write nudges the bus, so `changed` is a recorded emission.
+    // Every declared action previews through its planner, commits through its own method, and nudges the bus, so
+    // `changed` is a recorded emission.
     const bus = testBus(h.emissions);
-    const planned = (await h.handlers.plan_write!.run({ sql: "CREATE TABLE `alpha-analytics.sales.orders_copy` (order_id INT64, total NUMERIC)" }, testCall("work"))) as Record<string, unknown>;
-    await h.handlers.write!.run({ planId: "recorded" }, testCall("work", { plan: planned, bus }));
-    expect(h.emissions.map((emission) => emission.event)).toEqual(["changed"]);
+    const actionCases = [
+      { id: "bigquery.write", preview: "plan_write", commit: "write", input: { sql: "CREATE TABLE `alpha-analytics.sales.orders_copy` (order_id INT64, total NUMERIC)" } },
+      { id: "bigquery.export", preview: "plan_export", commit: "export", input: { sql: "EXPORT DATA OPTIONS(uri='gs://alpha-analytics-exports/orders-*.csv', format='CSV') AS SELECT order_id FROM `alpha-analytics.sales.orders`" } },
+      { id: "bigquery.share", preview: "plan_share", commit: "share", input: { sql: "GRANT `roles/bigquery.dataViewer` ON TABLE `alpha-analytics.sales.orders` TO \"domain:example.test\"" } },
+      { id: "bigquery.delete", preview: "plan_delete", commit: "delete", input: { sql: "DELETE FROM `alpha-analytics.sales.orders` WHERE order_id = 1" } },
+      { id: "bigquery.admin", preview: "plan_admin", commit: "admin", input: { sql: "CREATE RESERVATION `alpha-analytics.us.daily`", reason: "the conformance recording" } },
+      { id: "bigquery.cancel", preview: "plan_cancel", commit: "cancel", input: { jobId: "oc_00000000-0000-4000-8000-000000000001" } },
+      { id: "bigquery.save", preview: "plan_save", commit: "save", input: { jobId: "oc_00000000-0000-4000-8000-000000000001", path: join(tempDir, "results.jsonl"), format: "jsonl", overwrite: true } },
+    ] as const;
+    const actions: Array<Record<string, unknown>> = [];
+    for (const entry of actionCases) {
+      const plan = (await h.handlers[entry.preview]!.run(entry.input, testCall("work"))) as Record<string, unknown>;
+      const commit = (await h.handlers[entry.commit]!.run({ planId: "recorded" }, testCall("work", { plan, bus }))) as Record<string, unknown>;
+      actions.push({
+        id: entry.id,
+        preview: {
+          answer: {
+            output: plan.output,
+            ...(plan.changes === undefined ? {} : { changes: plan.changes }),
+            ...(plan.cost === undefined ? {} : { cost: plan.cost }),
+            trust: plan.trust,
+          },
+        },
+        commit: { answer: commit },
+      });
+    }
+    expect(new Set(h.emissions.map((emission) => emission.event))).toEqual(new Set(["changed"]));
+    // The save plan names the temporary folder it wrote in. Record it in the kit's redacted form, so the fixture is
+    // byte-identical in every checkout instead of carrying this machine's home path.
+    const scrub = (value: unknown): unknown => JSON.parse(JSON.stringify(value).split(tempDir).join("<redacted:home>")) as unknown;
+    const recordedActions = actions.map((entry) => (entry["id"] === "bigquery.save" ? (scrub(entry) as Record<string, unknown>) : entry));
 
     const status = (await h.handlers.status!.run({}, testCall("default"))) as Record<string, unknown>;
     const probeJobs = (await h.handlers.probe!.run({ source: "jobs" }, testCall("work"))) as Record<string, unknown>;
@@ -54,6 +87,7 @@ describe("conformance fixture", () => {
     const appQuery = (await h.handlers.query_read!.run({ source: "query", sql: "SELECT order_id, order_date, total FROM `alpha-analytics.sales.orders`" }, testCall("personal"))) as Record<string, unknown>;
     const probeQuery = (await h.handlers.probe!.run({ source: "query" }, testCall("personal"))) as Record<string, unknown>;
 
+    const previous = JSON.parse(readFileSync(FIXTURE, "utf8")) as { grants?: unknown };
     const fixture = {
       $comment: "Recorded from two synthetic accounts through the plugin's own handlers, over the fake Google hosts in test/support/google.ts. Every identifier is invented.",
       plugin: "@we-the-rebel-alliance/bigquery-plugin",
@@ -90,20 +124,28 @@ describe("conformance fixture", () => {
         },
       },
       events: { emitted: [...new Set(h.emissions.map((emission) => emission.event))], status },
+      actions: recordedActions,
+      ...(previous.grants === undefined ? {} : { grants: previous.grants }),
       rpc: {
         inputs: {
-          cancel: { jobId: "oc_00000000-0000-4000-8000-000000000001" },
-          save: { jobId: "oc_00000000-0000-4000-8000-000000000001", path: "results.jsonl", format: "jsonl" },
           plan_write: { sql: "CREATE TABLE `alpha-analytics.sales.orders_copy` (order_id INT64)" },
           plan_export: { sql: "EXPORT DATA OPTIONS(uri='gs://alpha-analytics-exports/orders-*.csv', format='CSV') AS SELECT order_id FROM `alpha-analytics.sales.orders`" },
           plan_share: { sql: "GRANT `roles/bigquery.dataViewer` ON TABLE `alpha-analytics.sales.orders` TO \"domain:example.test\"" },
           plan_delete: { sql: "DELETE FROM `alpha-analytics.sales.orders` WHERE order_id = 1" },
           plan_admin: { sql: "CREATE RESERVATION `alpha-analytics.us.daily`", reason: "the conformance recording" },
+          plan_cancel: { jobId: "oc_00000000-0000-4000-8000-000000000001" },
+          plan_save: { jobId: "oc_00000000-0000-4000-8000-000000000001", path: ".bigquery/results/results.jsonl", format: "jsonl", overwrite: true },
         },
       },
     };
 
-    writeFileSync(FIXTURE, `${JSON.stringify(fixture, null, 2)}\n`, "utf8");
+    rmSync(tempDir, { recursive: true, force: true });
+    if (process.env.RECORD_CONFORMANCE === "1") {
+      writeFileSync(FIXTURE, `${JSON.stringify(fixture, null, 2)}\n`, "utf8");
+    } else {
+      const committed = JSON.parse(readFileSync(FIXTURE, "utf8")) as unknown;
+      expect(committed, "fixtures/conformance.json differs; run RECORD_CONFORMANCE=1 with the conformance test, then plugin-kit record").toEqual(fixture);
+    }
     expect((work.events as unknown[]).length).toBeGreaterThan(0);
   });
 });

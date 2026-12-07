@@ -2,6 +2,7 @@
 // each of its four sections, the org's reusable workflows behind the required `ci` check, and the clean template
 // baseline: no copy of an organisation default, a private package and a description in house style. A later edit that
 // drops one fails here rather than in the organisation's check.
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
 import { parse } from "yaml";
@@ -89,7 +90,7 @@ describe("repository style", () => {
     for (const page of pages) expect(existsSync(new URL(`docs/${page}`, REPO)), page).toBe(true);
     const written = readdirSync(new URL("docs/", REPO), { recursive: true })
       .map(String)
-      .filter((path) => path.endsWith(".md"));
+      .filter((path) => path.endsWith(".md") && !path.startsWith("fonts/"));
     for (const page of written) expect(mkdocs, page).toContain(`: ${page}`);
   });
 
@@ -131,7 +132,14 @@ describe("repository style", () => {
     expect(jobs.plugin?.with).toEqual({ runner: "boxd-public", install: true });
     expect(jobs.pack?.steps?.map((step) => step.run), "ci.yml does not keep the pack stage").toContain("npm run pack");
     expect(jobs.ci?.if, "the required ci job must run after a failed job too").toBe("always()");
-    expect(jobs.ci?.needs, "the required ci job does not need both jobs").toEqual(["plugin", "pack"]);
+    expect(jobs.ci?.needs, "the required ci job does not need every job").toEqual(["plugin", "pack", "docs", "brand"]);
+    expect(jobs.docs?.steps?.map((step) => step.run), "ci.yml has no local docs build").toContain(
+      'mkdocs build --strict --site-dir "$RUNNER_TEMP/site"',
+    );
+    expect(
+      (jobs.brand?.steps ?? []).map((step) => step.run).filter((run): run is string => typeof run === "string"),
+      "ci.yml has no brand guard",
+    ).toEqual(["node scripts/brand-guard.mjs --self-test", "node scripts/brand-guard.mjs"]);
   });
 
   // The reusable workflow downloads actionlint, with a retry on a transient error and the pinned checksum, so no
@@ -162,16 +170,23 @@ describe("repository style", () => {
     }
   });
 
-  test("the docs workflow publishes through the reusable workflow, with the permissions it needs", () => {
+  test("the docs workflow publishes with pinned Pages actions, on a push to master only", () => {
     const docs = read(DOCS);
     expect(docs).toMatch(/\n {2}push:\n {4}branches:\n {6}- master\n/);
     expect(docs, "docs.yml cannot be run by hand").toContain("\n  workflow_dispatch:\n");
-    const pages = (workflow(DOCS).jobs ?? {}).pages;
-    expect(pages?.uses, "docs.yml does not call the reusable docs publish workflow").toBe(
-      `${REUSABLE}/reusable-docs-publish.yml@${PIN}`,
+    const jobs = workflow(DOCS).jobs ?? {};
+    const deploy = jobs.deploy;
+    expect(deploy?.if, "the deploy is not held to a push to master").toBe(
+      "github.event_name == 'push' && github.ref == 'refs/heads/master'",
     );
-    expect(pages?.permissions).toEqual({ pages: "write", "id-token": "write" });
-    expect(pages?.with?.runner).toBe("boxd-public");
+    expect(deploy?.permissions).toEqual({ pages: "write", "id-token": "write" });
+    expect(JSON.stringify(deploy), "the deploy action is not pinned").toContain(
+      "actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346",
+    );
+    expect(JSON.stringify(jobs.build), "the Pages build actions are not pinned").toContain(
+      "actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d",
+    );
+    expect(JSON.stringify(jobs.build)).toContain("actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9");
   });
 
   test("the Release calls the reusable plugin release, which names its files by bare name", () => {
@@ -195,9 +210,10 @@ describe("repository style", () => {
     expect(existsSync(new URL(".github/CODEOWNERS", REPO)), "CODEOWNERS is missing").toBe(true);
   });
 
-  test("the package is private, and its description is in house style", () => {
-    const pkg = JSON.parse(read("package.json")) as { private?: boolean; description?: string };
+  test("the package is private, version 0.0.0, and its description is in house style", () => {
+    const pkg = JSON.parse(read("package.json")) as { private?: boolean; description?: string; version?: string };
     expect(pkg.private, "package.json is not private").toBe(true);
+    expect(pkg.version, "the package is not 0.0.0").toBe("0.0.0");
     const description = pkg.description ?? "";
     expect(description, "the description is empty").not.toBe("");
     expect(description.length, "the description is longer than 120 characters").toBeLessThanOrEqual(120);
@@ -210,6 +226,61 @@ describe("repository style", () => {
     expect(agents).toContain("docs/reference/plugin-standard.md");
     expect(agents).toContain("docs/reference/contract.md");
     expect(agents, "AGENTS.md links a page that moved").not.toMatch(/docs\/(?:plugin-standard|contract)\.md/);
+  });
+
+  test("no brand word appears in the repository, and no forbidden-allow exception names one", () => {
+    // Built from pieces so this test's own source carries no brand word.
+    const names = ["jel" + "ly", "toq" + "an"];
+    const third = "ru" + "ne";
+    const brand = new RegExp(`(?:${names.join("|")})[-\\w.+]*|(?<![A-Za-z])${third}[-\\w.+]*`, "i");
+    const roots = ["src", "test", "docs", "skills", "scripts", ".github"];
+    const text = (path: string) => readFileSync(new URL(path, REPO), "utf8");
+    const found: string[] = [];
+    const scan = (path: string) => {
+      if (brand.test(path)) found.push(`${path}: its path`);
+      if (!/\.(?:md|ts|js|mjs|json|yml|yaml|css|html|txt)$/.test(path)) return;
+      for (const [line, value] of text(path).split("\n").entries()) if (brand.test(value)) found.push(`${path}:${line + 1}`);
+    };
+    for (const path of ["README.md", "AGENTS.md", "CONTRIBUTING.md", "CHANGELOG.md", "package.json", "mkdocs.yml"]) scan(path);
+    for (const root of roots) {
+      for (const path of readdirSync(new URL(`${root}/`, REPO), { recursive: true }).map(String)) {
+        if (path.endsWith(".woff2")) continue;
+        scan(`${root}/${path}`);
+      }
+    }
+    expect(found, "a brand word appears").toEqual([]);
+    expect(existsSync(new URL(".plugin-kit/forbidden-allow", REPO)), "the forbidden allowlist still holds an exception").toBe(false);
+  });
+
+  test("the docs site self-hosts OpenMono and Inter, pinned by sum, with no font host", () => {
+    const faces = ["OpenMono-Regular.woff2", "OpenMono-Italic.woff2", "OpenMono-SemiBold.woff2", "OpenMono-Bold.woff2"];
+    const attribution = read("docs/fonts/openmono/ATTRIBUTION.md");
+    const css = read("docs/stylesheets/extra.css");
+    expect(attribution).toContain("anomalyco/openmono");
+    expect(read("docs/fonts/openmono/OFL.txt")).toContain("SIL OPEN FONT LICENSE Version 1.1");
+    for (const face of faces) {
+      const path = `docs/fonts/openmono/${face}`;
+      expect(existsSync(new URL(path, REPO)), path).toBe(true);
+      const sum = createHash("sha256").update(readFileSync(new URL(path, REPO))).digest("hex");
+      expect(attribution, `${face} is unpinned`).toContain(sum);
+      expect(css, `${face} has no @font-face`).toContain(`url("../fonts/openmono/${face}")`);
+    }
+    for (const face of ["InterVariable.woff2", "InterVariable-Italic.woff2"]) {
+      const path = `docs/fonts/inter/${face}`;
+      expect(existsSync(new URL(path, REPO)), path).toBe(true);
+      const sum = createHash("sha256").update(readFileSync(new URL(path, REPO))).digest("hex");
+      expect(read("docs/fonts/inter/ATTRIBUTION.md"), `${face} is unpinned`).toContain(sum);
+      expect(css, `${face} has no @font-face`).toContain(`url("../fonts/inter/${face}")`);
+    }
+    expect(css).toContain('--md-code-font: "OpenMono"');
+    expect(css).toContain('--md-text-font: "Inter"');
+    expect(read("mkdocs.yml")).toContain("\n  font: false\n");
+    const fontHost = /fonts\.googleapis\.com|fonts\.gstatic\.com|use\.typekit\.net|fonts\.bunny\.net|fontsource/;
+    const pages = readdirSync(new URL("docs/", REPO), { recursive: true })
+      .map(String)
+      .filter((path) => /\.(?:md|css|html|js|yml|yaml)$/.test(path));
+    for (const page of pages) expect(read(`docs/${page}`), `${page} names a font host`).not.toMatch(fontHost);
+    expect(read("mkdocs.yml"), "mkdocs.yml names a font host").not.toMatch(fontHost);
   });
 
   test("the contract resolves over https, with no workaround", () => {

@@ -43,10 +43,10 @@ A read the cap cannot bound, such as one over a remote function or a row-secured
 
 ## Save a large result
 
-Rows over `maxRows` (50 by default) or `maxInlineBytes` do not go to the model. The answer names `save` instead:
+Rows over `maxRows` (50 by default) or `maxInlineBytes` do not go to the model. The answer names `plan_save` instead:
 
 ```
-save({ jobId, path: "results/orders.csv", format: "csv" })
+plan_save({ jobId, path: "results/orders.csv", format: "csv" })
 ```
 
 `format` is `csv`, `jsonl` or `parquet`. The path must be inside the project, under `resultsDir` or an `allowedRoots`

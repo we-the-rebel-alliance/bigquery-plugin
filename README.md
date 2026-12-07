@@ -32,8 +32,8 @@ side by side.
   repository is BigQuery's methods for OpenCode alone.
 - **Publishes:** a GitHub Release for each `v<version>` tag with the packed plugin tarball (manifest capabilities
   version 1, on plugin-contract v0), its conformance report (plugin-contract v0) and `SHA256SUMS`; nothing to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.0.0, pinned in `package-lock.json` at commit
-  `f7f0e011f6c036766e721ead9d4d902587e04c44`; OpenCode's `@opencode/plugin` 2.4.1 host API; and Google's BigQuery
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.3.0, pinned in `package-lock.json` at commit
+  `7c0355ac659f09665e3322cc0b4867cc483afd14`; OpenCode's `@opencode/plugin` 2.4.1 host API; and Google's BigQuery
   REST API v2 with OAuth 2.0, which carry no version pin.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode from the release tag; `deploy` does not run it,
   and no hosted fleet pins it.
@@ -57,10 +57,10 @@ side by side.
 
 ```sh
 # 1. Install (OpenCode >=2.4.1 <2.5.0)
-opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.2
+opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.0
 
 # 2. Name the billing project in opencode.json
-#    { "plugins": [ { "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.2",
+#    { "plugins": [ { "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.0",
 #                     "options": { "accounts": { "default": { "billingProject": "my-project-1234" } } } } ] }
 
 # 3. Start OpenCode, sign in, then ask
@@ -105,7 +105,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full loop, and [AGENTS.md](AGENTS
 The owner cuts a release on `master` with `npx plugin-kit release <version>`, which tags `v<version>`. The tag runs
 `.github/workflows/release.yml`: it checks that the tag is on `master` and is `v` followed by the version in
 `package.json`, and publishes a GitHub Release with the packed tarball, the conformance report and `SHA256SUMS`.
-Releases are not published to npm; a consumer pins the tag, as `github:we-the-rebel-alliance/bigquery-plugin#v0.0.2`
+Releases are not published to npm; a consumer pins the tag, as `github:we-the-rebel-alliance/bigquery-plugin#v0.0.0`
 does.
 
 ## Licence
@@ -149,8 +149,10 @@ The plugin's declared surface, generated from the manifest.
 | `share` | share | none | `bigquery.jobs.insert` |
 | `delete` | delete | none | `bigquery.jobs.insert` |
 | `admin` | admin | none | `bigquery.jobs.insert` |
-| `cancel` | write | optional | `bigquery.jobs.cancel`, `bigquery.jobs.get` |
-| `save` | export | optional | `bigquery.jobs.getQueryResults`, `bigquery.jobs.get` |
+| `plan_cancel` | read | optional | `bigquery.jobs.get` |
+| `plan_save` | read | optional | `bigquery.jobs.get`, `bigquery.jobs.getQueryResults` |
+| `cancel` | write | none | `bigquery.jobs.cancel`, `bigquery.jobs.get` |
+| `save` | export | none | `bigquery.jobs.getQueryResults`, `bigquery.jobs.get` |
 
 ### Sources
 
@@ -162,7 +164,15 @@ The plugin's declared surface, generated from the manifest.
 
 ### Actions
 
-None.
+| Action | Effect | Preview | Commit |
+|---|---|---|---|
+| `bigquery.write` | irreversible | `plan_write` | `write` |
+| `bigquery.export` | irreversible | `plan_export` | `export` |
+| `bigquery.share` | irreversible | `plan_share` | `share` |
+| `bigquery.delete` | irreversible | `plan_delete` | `delete` |
+| `bigquery.admin` | irreversible | `plan_admin` | `admin` |
+| `bigquery.cancel` | irreversible | `plan_cancel` | `cancel` |
+| `bigquery.save` | local | `plan_save` | `save` |
 
 ### Bus events
 

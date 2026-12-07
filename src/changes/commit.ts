@@ -310,7 +310,7 @@ export function queryResult(prepared: PreparedRead, run: ReadRun): ReadRunAnswer
 
 /** What `save` is told to do with the job whose rows were withheld or cut. */
 export function saveNext(job: { readonly project: string; readonly jobId: string; readonly location: string }): string {
-  return `save({ project: ${quote(job.project)}, jobId: ${quote(job.jobId)}, location: ${quote(job.location)}, path: "results.jsonl", format: "jsonl" })`;
+  return `plan_save({ project: ${quote(job.project)}, jobId: ${quote(job.jobId)}, location: ${quote(job.location)}, path: "results.jsonl", format: "jsonl" })`;
 }
 
 /** Whether two plans differ in a way design §5.2 calls `PLAN_CHANGED`. */

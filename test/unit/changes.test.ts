@@ -21,9 +21,11 @@ describe("changes", () => {
     const bus = testBus(h.emissions);
     const plan = (await h.handlers.plan_write!.run({ sql: ORDER_COPY }, testCall("work"))) as Record<string, unknown>;
     const answer = (await h.handlers.write!.run({ planId: "minted-by-the-register" }, testCall("work", { plan, bus }))) as Record<string, unknown>;
-    expect(answer.state).toBe("done");
-    expect(answer.category).toBe("write");
-    expect(answer.ddlOperation).toBe("CREATE");
+    expect(answer.trust).toBe("untrusted");
+    const output = answer.output as Record<string, unknown>;
+    expect(output.state).toBe("done");
+    expect(output.category).toBe("write");
+    expect(output.ddlOperation).toBe("CREATE");
     expect(h.emissions).toEqual([{ event: "changed", data: { capability: "bigquery.jobs", account: "work", reason: "write" } }]);
   });
 
@@ -37,7 +39,7 @@ describe("changes", () => {
     const plan = (await h.handlers.plan_delete!.run({ sql: "DELETE FROM `alpha-analytics.sales.orders` WHERE order_id = 1" }, testCall("work"))) as Record<string, unknown>;
     expect((plan.output as { category: string }).category).toBe("delete");
     const answer = (await h.handlers.delete!.run({ planId: "x" }, testCall("work", { plan }))) as Record<string, unknown>;
-    expect(answer.state).toBe("done");
+    expect((answer.output as Record<string, unknown>).state).toBe("done");
   });
 
   test("plan_admin needs a reason", async () => {
@@ -72,15 +74,17 @@ describe("changes", () => {
     await expect(h.handlers.delete!.run({ planId: "x" }, testCall("work", { plan }))).rejects.toThrow(/plan/);
   });
 
-  test("cancel stops a finished job of this plugin without calling jobs.cancel", async () => {
+  test("plan_cancel previews a job of this plugin, and cancel commits it without calling jobs.cancel when it is DONE", async () => {
     const h = harness();
-    const answer = (await h.handlers.cancel!.run({ jobId: "oc_00000000-0000-4000-8000-000000000001" }, testCall("work"))) as Record<string, unknown>;
-    expect(answer.jobState).toBe("DONE");
+    const plan = (await h.handlers.plan_cancel!.run({ jobId: "oc_00000000-0000-4000-8000-000000000001" }, testCall("work"))) as Record<string, unknown>;
+    expect((plan.output as { jobState: string }).jobState).toBe("DONE");
+    const answer = (await h.handlers.cancel!.run({ planId: "x" }, testCall("work", { plan }))) as Record<string, unknown>;
+    expect((answer.output as { jobState: string }).jobState).toBe("DONE");
     expect(h.google.requests.some((request) => request.url.endsWith("/cancel"))).toBe(false);
   });
 
-  test("cancel refuses a job this plugin did not start", async () => {
+  test("plan_cancel refuses a job this plugin did not start", async () => {
     const h = harness();
-    await expect(h.handlers.cancel!.run({ jobId: "job_elsewhere" }, testCall("work"))).rejects.toThrow(/BigQuery|INPUT_INVALID|not/);
+    await expect(h.handlers.plan_cancel!.run({ jobId: "job_elsewhere" }, testCall("work"))).rejects.toThrow(/BigQuery|INPUT_INVALID|not/);
   });
 });

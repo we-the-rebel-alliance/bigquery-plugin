@@ -14,6 +14,7 @@ const fields = (...properties: Readonly<Record<string, JsonSchema>>[]): Record<s
 
 /** A query parameter map or array; values only, never SQL. */
 const params: JsonSchema = {
+  title: "Query parameters",
   description: "Query parameters: an object for @name parameters, an array for ? parameters.",
   anyOf: [
     { type: "object", additionalProperties: true },
@@ -28,8 +29,8 @@ const byteSize: JsonSchema = {
   ],
 };
 
-const project = text(128, "The Google Cloud project; defaults to the account's billing project.");
-const location = text(64, "The BigQuery location, such as US, EU or europe-west2; BigQuery chooses when omitted.");
+const project = { ...text(128, "The Google Cloud project; defaults to the account's billing project."), title: "Project" };
+const location = { ...text(64, "The BigQuery location, such as US, EU or europe-west2; BigQuery chooses when omitted."), title: "Location" };
 
 /** A table, view or routine reference the answers carry. */
 const TABLE = {
@@ -109,6 +110,20 @@ export const COMMIT_OUTPUT: JsonSchema = {
   additionalProperties: false,
 };
 
+/** A commit's tool answer for an action: the output the act model checks, and the contract's trust mark. */
+export const commitOutput = (output: JsonSchema): JsonSchema => ({
+  type: "object",
+  properties: {
+    output,
+    trust: { type: "string", enum: ["untrusted"] },
+  },
+  required: ["output", "trust"],
+  additionalProperties: false,
+});
+
+/** The five change commits' action answer. */
+export const ACTION_COMMIT_OUTPUT: JsonSchema = commitOutput(COMMIT_OUTPUT);
+
 /** The preview a planner answers; the register publishes these fields beside the planId it mints. */
 export const PLAN_OUTPUT: JsonSchema = {
   type: "object",
@@ -117,7 +132,7 @@ export const PLAN_OUTPUT: JsonSchema = {
     category: { type: "string", enum: ["write", "export", "share", "delete", "admin", "uncapped-read"] },
     statementType: { type: "string" },
     targets: { type: "array", items: { type: "string" } },
-    referenced: { type: "array", items: { type: "object", additionalProperties: true } },
+    referenced: { type: "array", items: { type: "string" } },
     bytes: { type: "number" },
     accuracy: { type: "string" },
     usd: { type: "number" },
@@ -134,13 +149,13 @@ export const PLAN_OUTPUT: JsonSchema = {
 export const PLAN_INPUT: JsonSchema = {
   type: "object",
   properties: fields({
-    sql: { type: "string", minLength: 1, maxLength: 1_048_576, description: "GoogleSQL text, never legacy SQL." },
+    sql: { title: "SQL statement", type: "string", minLength: 1, maxLength: 1_048_576, description: "GoogleSQL text, never legacy SQL." },
     params,
     project,
     location,
-    maxBytes: { ...byteSize, description: "The commit's byte cap; required for a script." },
-    jobTimeoutSeconds: { type: "integer", minimum: 1, maximum: 21_600 },
-    reason: text(500, "Why, shown in the preview; required for an admin plan."),
+    maxBytes: { ...byteSize, title: "Maximum bytes billed", description: "The commit's byte cap; required for a script." },
+    jobTimeoutSeconds: { title: "Job time limit (seconds)", type: "integer", minimum: 1, maximum: 21_600 },
+    reason: { ...text(500, "Why, shown in the preview; required for an admin plan."), title: "Reason" },
   }),
   required: ["sql"],
   additionalProperties: false,
@@ -319,7 +334,7 @@ export const CANCEL_INPUT: JsonSchema = {
   type: "object",
   properties: fields({
     project,
-    jobId: { type: "string", minLength: 1, maxLength: 1024, description: "The job id." },
+    jobId: { title: "Job id", type: "string", minLength: 1, maxLength: 1024, description: "The job id." },
     location,
   }),
   required: ["jobId"],
@@ -331,11 +346,11 @@ export const SAVE_INPUT: JsonSchema = {
   type: "object",
   properties: fields({
     project,
-    jobId: { type: "string", minLength: 1, maxLength: 1024, description: "The finished job whose rows to write." },
+    jobId: { title: "Job id", type: "string", minLength: 1, maxLength: 1024, description: "The finished job whose rows to write." },
     location,
-    path: text(4096, "The file to write: inside the project, under resultsDir or an allowedRoot."),
-    format: { type: "string", enum: ["csv", "jsonl", "parquet"] },
-    overwrite: { type: "boolean" },
+    path: { ...text(4096, "The file to write: inside the project, under resultsDir or an allowedRoot."), title: "Path" },
+    format: { title: "Format", type: "string", enum: ["csv", "jsonl", "parquet"] },
+    overwrite: { title: "Overwrite", type: "boolean" },
   }),
   required: ["jobId", "path", "format"],
   additionalProperties: false,
@@ -521,6 +536,22 @@ export const SAVE_OUTPUT: JsonSchema = {
   type: "object",
   properties: {
     path: { type: "string" },
+    rows: { type: "integer" },
+    bytes: { type: "integer" },
+    sha256: { type: "string" },
+    trust: { type: "string", enum: ["untrusted"] },
+  },
+  required: ["path", "trust"],
+  additionalProperties: false,
+};
+
+/** The save action's answer: the preview's path, format, job and row count, or the commit's written file. */
+export const SAVE_ACTION_OUTPUT: JsonSchema = {
+  type: "object",
+  properties: {
+    path: { type: "string" },
+    format: { type: "string", enum: ["csv", "jsonl", "parquet"] },
+    job: JOB,
     rows: { type: "integer" },
     bytes: { type: "integer" },
     sha256: { type: "string" },

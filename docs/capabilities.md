@@ -34,8 +34,10 @@ The manifest's own declaration, then what each capability does. `plugin-kit docs
 | `share` | share | none | `bigquery.jobs.insert` |
 | `delete` | delete | none | `bigquery.jobs.insert` |
 | `admin` | admin | none | `bigquery.jobs.insert` |
-| `cancel` | write | optional | `bigquery.jobs.cancel`, `bigquery.jobs.get` |
-| `save` | export | optional | `bigquery.jobs.getQueryResults`, `bigquery.jobs.get` |
+| `plan_cancel` | read | optional | `bigquery.jobs.get` |
+| `plan_save` | read | optional | `bigquery.jobs.get`, `bigquery.jobs.getQueryResults` |
+| `cancel` | write | none | `bigquery.jobs.cancel`, `bigquery.jobs.get` |
+| `save` | export | none | `bigquery.jobs.getQueryResults`, `bigquery.jobs.get` |
 
 ### Sources
 
@@ -47,7 +49,15 @@ The manifest's own declaration, then what each capability does. `plugin-kit docs
 
 ### Actions
 
-None.
+| Action | Effect | Preview | Commit |
+|---|---|---|---|
+| `bigquery.write` | irreversible | `plan_write` | `write` |
+| `bigquery.export` | irreversible | `plan_export` | `export` |
+| `bigquery.share` | irreversible | `plan_share` | `share` |
+| `bigquery.delete` | irreversible | `plan_delete` | `delete` |
+| `bigquery.admin` | irreversible | `plan_admin` | `admin` |
+| `bigquery.cancel` | irreversible | `plan_cancel` | `cancel` |
+| `bigquery.save` | local | `plan_save` | `save` |
 
 ### Bus events
 
@@ -58,37 +68,42 @@ None.
 
 ### Reads
 
-- `status` — every alias's state, the host range, the agents the access rules miss, and one redacted next step.
+- `status`: every alias's state, the host range, the agents the access rules miss, and one redacted next step.
   It takes no account (`accounts: none`): it answers for every alias at once, so the inventory's `optional` is
   reconciled as `none`.
-- `probe` — the signed-in account behind a source, owner included; reads no BigQuery content.
-- `list` — projects; a project's datasets; a dataset's tables or routines. Free.
-- `table` — a table's schema, partitioning, clustering, size and view SQL; an optional sample (free) or its partitions
+- `probe`: the signed-in account behind a source, owner included; reads no BigQuery content.
+- `list`: projects; a project's datasets; a dataset's tables or routines. Free.
+- `table`: a table's schema, partitioning, clustering, size and view SQL; an optional sample (free) or its partitions
   (a billed, capped query).
-- `search` — tables and columns by name or description, through `INFORMATION_SCHEMA`. Billed at least 10 MB per view.
-- `estimate` — a free dry run: the statement type, referenced objects, bytes, cost, and whether the byte cap bounds it.
-- `query` — SELECT or ASSERT under the byte cap, after a dry run. Billed.
-- `job` — one job's state, bytes and errors, and a page of its results. Free.
-- `jobs` — this account's recent jobs. Free.
-- `profile` — one aggregate query (nulls, distinct, min, max, quartiles, top values) over a table or a SELECT. Billed and
+- `search`: tables and columns by name or description, through `INFORMATION_SCHEMA`. Billed at least 10 MB per view.
+- `estimate`: a free dry run: the statement type, referenced objects, bytes, cost, and whether the byte cap bounds it.
+- `query`: SELECT or ASSERT under the byte cap, after a dry run. Billed.
+- `job`: one job's state, bytes and errors, and a page of its results. Free.
+- `jobs`: this account's recent jobs. Free.
+- `profile`: one aggregate query (nulls, distinct, min, max, quartiles, top values) over a table or a SELECT. Billed and
   capped.
-- `events_list` — the `bigquery.jobs` source: this account's finished jobs, oldest first, from a cursor.
-- `saved_read` — the `bigquery.saved` source: one saved query's result as the `table` shape.
-- `saved_list` — the saved queries a person may confirm, each with its SQL and a free estimate.
-- `query_read` — the `bigquery.query` source: the app's own SQL, one statement, run through the same read path and
+- `events_list`: the `bigquery.jobs` source: this account's finished jobs, oldest first, from a cursor.
+- `saved_read`: the `bigquery.saved` source: one saved query's result as the `table` shape.
+- `saved_list`: the saved queries a person may confirm, each with its SQL and a free estimate.
+- `query_read`: the `bigquery.query` source: the app's own SQL, one statement, run through the same read path and
   answered as the `table` shape.
-- `plan_write`, `plan_export`, `plan_share`, `plan_delete`, `plan_admin` — the five change planners: a free dry run, a
+- `plan_write`, `plan_export`, `plan_share`, `plan_delete`, `plan_admin`: the five change planners: a free dry run, a
   preview and a plan the matching commit spends once.
-- `plan_query` — a plan for a read the byte cap cannot bound, spent by `run_query`.
-- `run_query` — run an uncapped-read plan, at the plan's cap and the short uncapped time limit.
+- `plan_cancel`: preview stopping a job this plugin started, spent by `cancel`.
+- `plan_save`: preview writing a finished job's rows to a local file, spent by `save`.
+- `plan_query`: a plan for a read the byte cap cannot bound, spent by `run_query`.
+- `run_query`: run an uncapped-read plan, at the plan's cap and the short uncapped time limit.
 
 ### Changes
 
 - `write` commits a `plan_write`; `export` a `plan_export`; `share` a `plan_share`; `delete` a `plan_delete`; `admin` a
   `plan_admin`. Each takes only `{ planId }`, runs as the account that planned it, re-checks the statement with a fresh
-  dry run and refuses `PLAN_CHANGED` if anything the preview showed moved.
-- `cancel` stops a running job this plugin started. A Read account cancels only the plugin's read jobs.
-- `save` writes a finished job's rows to a local CSV, JSONL or Parquet file; it never calls a billed API.
+  dry run and refuses `PLAN_CHANGED` if anything the preview showed moved. A commit answers the action's `output` beside
+  `trust`; the job, its cost and what the change did are inside `output`.
+- `cancel` commits a `plan_cancel`: it stops the one job the preview showed. A Read account cancels only the plugin's
+  read jobs.
+- `save` commits a `plan_save`: it writes the finished job's rows to the local CSV, JSONL or Parquet file the preview
+  showed; it never calls a billed API.
 
 The methods table's class decides access: under `ask-changes` every class but `read` asks first, and under `read-only`
 they are off. `run_query` carries an `effect` of `ask`, so a read the cap cannot bound asks under `all`, `ask-changes`
@@ -110,8 +125,11 @@ and `read-only` even though it is classed as a read; a person's explicit rule ca
   `querySource` option sets its byte cap and whether a query BigQuery cannot cache, such as one using `CURRENT_DATE()`,
   may run.
 
-There are no actions: an app offers a person BigQuery writes through the plan/commit methods, not through an app action
-surface.
+Each write is also an action an app can offer a person: `bigquery.write`, `bigquery.export`, `bigquery.share`,
+`bigquery.delete`, `bigquery.admin`, `bigquery.cancel` and `bigquery.save`. An action previews through its `plan_*`
+method, which writes nothing, and commits through its own method with the host-signed grant and the `planId` the preview
+answered. Every action's input fields carry a title, so a client can render the confirmation without knowing BigQuery's
+SQL. The save action is local; the other six are irreversible.
 
 ## Bus events
 

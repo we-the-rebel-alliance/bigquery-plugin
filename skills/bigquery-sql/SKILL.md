@@ -1,6 +1,6 @@
 ---
 name: bigquery-sql
-description: GoogleSQL for BigQuery — partition filters, wildcards, QUALIFY, UNNEST, SAFE functions, approximate aggregates, TABLESAMPLE, INFORMATION_SCHEMA and query parameters.
+description: GoogleSQL for BigQuery, covering partition filters, wildcards, QUALIFY, UNNEST, SAFE functions, approximate aggregates, TABLESAMPLE, INFORMATION_SCHEMA and query parameters.
 ---
 If the `bigquery` tools are absent, sign in first: run `/connect` and choose the BigQuery account.
 
@@ -17,7 +17,7 @@ The plugin runs GoogleSQL, BigQuery's standard SQL
 2. **Name the columns.** `SELECT *` reads every column, and `LIMIT` does not reduce the bytes read.
 3. **Aggregate in BigQuery**, not in the model: `COUNT`, `SUM`, `APPROX_COUNT_DISTINCT`, `APPROX_QUANTILES`.
 4. **Estimate first** with `estimate`; it is a free dry run.
-5. **Save and chart** a large result with `save` instead of asking for thousands of rows.
+5. **Save and chart** a large result with `plan_save`, then `save`, instead of asking for thousands of rows.
 
 ## Parameters
 

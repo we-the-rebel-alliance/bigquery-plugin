@@ -497,7 +497,7 @@ export async function runRead(context: ReadContext, prepared: PreparedRead, inpu
  * rows. The job and location are validated identifiers; the path is the caller's to choose.
  */
 export function saveNext(job: { readonly project: string; readonly jobId: string; readonly location: string }): string {
-  return `save({ project: ${plain(job.project)}, jobId: ${plain(job.jobId)}, location: ${plain(job.location)}, path: "results.jsonl", format: "jsonl" })`
+  return `plan_save({ project: ${plain(job.project)}, jobId: ${plain(job.jobId)}, location: ${plain(job.location)}, path: "results.jsonl", format: "jsonl" })`
 }
 
 /**

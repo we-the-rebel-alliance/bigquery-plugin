@@ -92,7 +92,7 @@ alike, unless the person's own rule allows it.
 ```
 
 `datasets.allow` is a fence: every object a read or a change touches must be inside it. `datasets.deny` wins over allow.
-`inline.deny` keeps a dataset's rows out of the model: a read over it answers save-only, with `next` naming `save`.
+`inline.deny` keeps a dataset's rows out of the model: a read over it answers save-only, with `next` naming `plan_save`.
 
 ### A saved query for the `bigquery.saved` source
 

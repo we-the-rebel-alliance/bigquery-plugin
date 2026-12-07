@@ -32,7 +32,7 @@ Google OAuth (`accounts.via: "integration"`). There is no MCP server and no `bq`
 | `.venv/bin/mkdocs build --strict` | the docs site, after `python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt` |
 | `npx plugin-kit check` | the contract's gate alone: T0, the declaration, the recorded sources and accounts, status, bus, grants, T1 on 2.4.1 and the unsupported-host refusal, docs drift, forbidden, bundled kit |
 | `npx plugin-kit docs` | regenerates the generated doc sections from the manifest |
-| `npx plugin-kit record --account <alias>` | redacts `fixtures/conformance.json` after the plugin's own tests record it |
+| `RECORD_CONFORMANCE=1 npx vitest run test/unit/conformance.test.ts` then `npx plugin-kit record --account <alias>` | rewrites and redacts `fixtures/conformance.json`; a normal test reads it |
 | `npx plugin-kit release <version>` | cuts a `0.0.x` tag on master; CI publishes the Release |
 
 ## Layout
@@ -54,7 +54,7 @@ src/
   files/              save's path rules and its CSV, JSONL and Parquet writers
   handlers/           the one handler table, its JSON Schemas, and status
   skills.ts           reads skills/*/SKILL.md and registers each with ctx.skill.transform
-test/unit/            handler, provider, guard and skill tests; the conformance recorder writes fixtures/conformance.json
+test/unit/            handler, provider, guard and skill tests; the conformance test checks fixtures/conformance.json
 test/host/            the built bundle in the real OpenCode 2.4.1 host: every skill id is registered after load
 skills/               bigquery and bigquery-sql
 docs/                 the MkDocs site: getting started, guides, reference and development

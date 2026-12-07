@@ -47,15 +47,17 @@ describe("provider", () => {
     const dir = mkdtempSync(join(tmpdir(), "bigquery-save-"));
     const h = harness({ resultsDir: dir, allowedRoots: [dir] });
     const path = join(dir, "results.jsonl");
-    const answer = (await h.handlers.save!.run({ jobId: "oc_00000000-0000-4000-8000-000000000001", path, format: "jsonl" }, testCall("work"))) as { path: string; rows: number; sha256: string };
-    expect(answer.rows).toBe(2);
-    expect(answer.sha256).toMatch(/^[0-9a-f]{64}$/);
+    const plan = (await h.handlers.plan_save!.run({ jobId: "oc_00000000-0000-4000-8000-000000000001", path, format: "jsonl" }, testCall("work"))) as Record<string, unknown>;
+    expect((plan.output as { path: string }).path).toBe(path);
+    const answer = (await h.handlers.save!.run({ planId: "x" }, testCall("work", { plan }))) as { output: { path: string; rows: number; sha256: string } };
+    expect(answer.output.rows).toBe(2);
+    expect(answer.output.sha256).toMatch(/^[0-9a-f]{64}$/);
     expect(readFileSync(path, "utf8").trim().split("\n")).toHaveLength(2);
   });
 
   test("save refuses a path outside the project and the allowed roots", async () => {
     const h = harness();
-    await expect(h.handlers.save!.run({ jobId: "oc_00000000-0000-4000-8000-000000000001", path: "/etc/bigquery.jsonl", format: "jsonl" }, testCall("work"))).rejects.toThrow(/path/);
+    await expect(h.handlers.plan_save!.run({ jobId: "oc_00000000-0000-4000-8000-000000000001", path: "/etc/bigquery.jsonl", format: "jsonl" }, testCall("work"))).rejects.toThrow(/path/);
   });
 
   test("status survives an unreadable agent list as error, never zero", async () => {

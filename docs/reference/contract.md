@@ -22,13 +22,13 @@ asks every repository to state the same five lines; this page is the full versio
   - `SHA256SUMS`, the SHA-256 digest of each file in the release.
 
   Nothing is published to npm; a consumer installs the tarball or pins the tag, as
-  `github:we-the-rebel-alliance/bigquery-plugin#v0.0.2` does. The docs site is published separately to GitHub Pages
+  `github:we-the-rebel-alliance/bigquery-plugin#v0.0.0` does. The docs site is published separately to GitHub Pages
   from `master`, not as a release artefact.
 
 - **Consumes:** from other repositories and the vendor:
 
-  - [`@we-the-rebel-alliance/plugin-contract`](https://github.com/we-the-rebel-alliance/plugin-contract) v0.0.0,
-    pinned in `package-lock.json` to commit `f7f0e011f6c036766e721ead9d4d902587e04c44`. It is a development
+  - [`@we-the-rebel-alliance/plugin-contract`](https://github.com/we-the-rebel-alliance/plugin-contract) v0.3.0,
+    pinned in `package-lock.json` to commit `7c0355ac659f09665e3322cc0b4867cc483afd14`. It is a development
     dependency; the runtime modules the plugin uses are bundled into `dist/index.js`.
   - OpenCode's `@opencode/plugin` 2.4.1 host API, pinned exactly in `devDependencies`; the plugin accepts hosts from
     2.4.1 to below 2.5.0 and is tested on 2.4.1.
