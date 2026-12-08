@@ -8,13 +8,10 @@
  * field is not "no target": `changeTargets` then uses the statement's own destination, and a fence refuses a change whose
  * target still cannot be verified rather than assume it is inside.
  */
-import type { DatasetReference, DryRunStatistics, RoutineReference, TableReference } from "../domain/google.js"
+import type { DatasetReference, DryRunStatistics, TableReference } from "../domain/google.js"
 import type { PlanTarget } from "../domain/plans.js"
 
 export type { PlanTarget } from "../domain/plans.js"
-
-/** What kind of object a change's target is: the dry run's own words, not a parse of the SQL. */
-export type TargetKind = "table" | "view" | "dataset" | "routine" | "row access policy"
 
 /** One object the dry run names as the statement's target, and which field named it. */
 export interface Target extends PlanTarget {

@@ -1,9 +1,8 @@
 /**
- * Every `statementType` BigQuery's dry run can report (the Job resource's enum, read on 2026-11-17 into
- * `test/fixtures/statement-types.json` by `scripts/statement-types.mjs`), mapped to what the plugin does with it.
- * `statementType` is BigQuery's own parse of the exact text that then runs, so the plugin decides from it; the lexer can
- * only make a decision stricter (`raise`). A type not in this table is refused (`STATEMENT_UNKNOWN`), and the test
- * fails when the fixture names a type the table does not map, so a new type is classified before it can run.
+ * Every `statementType` BigQuery's dry run can report (the Job resource's enum), mapped to what the plugin does with
+ * it. `statementType` is BigQuery's own parse of the exact text that then runs, so the plugin decides from it; the lexer
+ * can only make a decision stricter (`raise`). A type not in this table is refused (`STATEMENT_UNKNOWN`), and the
+ * conformance fixtures name the types the real host answers, so a new type is classified before it can run.
  *
  * This module imports only types, so scripts can load it directly.
  */
@@ -102,8 +101,6 @@ export const STATEMENT_KINDS = {
 } as const satisfies Record<string, Kind>
 
 export type StatementType = keyof typeof STATEMENT_KINDS
-
-export const STATEMENT_TYPES = Object.keys(STATEMENT_KINDS) as readonly StatementType[]
 
 export function isStatementType(value: string): value is StatementType {
   return Object.hasOwn(STATEMENT_KINDS, value)

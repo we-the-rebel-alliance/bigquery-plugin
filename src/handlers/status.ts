@@ -5,6 +5,7 @@ import { type AccountStatus, accountStatuses, accountsOf, createAccountTelemetry
 import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register";
 import { BigQueryError } from "../domain/errors.js";
 import type { HandlerContext, HandlerDeps } from "./context.js";
+import { EMPTY } from "./schemas.js";
 
 /** What one alias's state is, as status reports it. */
 async function signalOf(context: HandlerContext, alias: string): Promise<{ state: AccountStatus["state"]; owner?: AccountStatus["owner"]; reason?: string }> {
@@ -28,7 +29,7 @@ export function createStatus(deps: HandlerDeps) {
   const accountEvents = createAccountTelemetry(deps.manifest, { version: deps.version });
   return {
     description: "The plugin's state: every account alias, the host range, the agents its access rules miss, and what to do next.",
-    input: { type: "object", properties: {}, additionalProperties: false } as const,
+    input: EMPTY,
     output: STATUS_SCHEMA,
     async run(_input: Record<string, unknown>, call: MethodCall): Promise<Record<string, unknown>> {
       const context: HandlerContext = { ...deps, account: call.account, sessionID: call.sessionID, signal: call.signal, progress: call.progress, bus: call.bus };

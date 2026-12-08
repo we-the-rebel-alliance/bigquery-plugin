@@ -1,6 +1,6 @@
 /**
  * The BigQuery port over `fetch` (design §5.1 step 9, §8). Every call is one REST method under
- * https://bigquery.googleapis.com/bigquery/v2, with the reference shapes in `src/process/wire.ts`:
+ * https://bigquery.googleapis.com/bigquery/v2, with the reference shapes in `src/provider/wire.ts`:
  *
  * - dry runs and runs are `jobs.insert` with a client-chosen job id (https://cloud.google.com/bigquery/docs/reference/rest/v2/jobs/insert);
  *   `jobs.query` is used only for a saved query's bind-time estimate (…/jobs/query);
@@ -61,7 +61,7 @@ const EXACT_TIMESTAMPS = { "formatOptions.useInt64Timestamp": "true" } as const
 /**
  * The transport takes no plugin option: the byte cap, the time limit and the labels arrive with each run, and job
  * concurrency (`maxConcurrentJobs`, design §6.2) is the read path's guard, because only it knows when a job's results
- * are done. `options` stays in the deps so `src/wiring.ts` keeps one shape for every port.
+ * are done. `options` stays in the deps so `src/provider/index.ts` keeps one shape for every port.
  */
 export function createBigQueryPort(deps: BigQueryDeps): BigQueryPort {
   const http = createHttp({ auth: deps.auth, fetch: deps.fetch, retry: deps.retry, maxInFlight: deps.maxInFlight })

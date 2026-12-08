@@ -31,28 +31,6 @@ export function scopesFor(level: Level): readonly string[] {
   return level === "write" ? [...base, SCOPES.writeMarker] : base
 }
 
-/** Every scope either level requests, sorted: what the package declaration's sign-in lists and its Google client allows. */
-export const ALL_SCOPES: readonly string[] = [...new Set([...scopesFor("read"), ...scopesFor("write")])].sort()
-
-/**
- * The authorization request's own parameters, beside PKCE and the client. Every interactive sign-in sends
- * `prompt=consent`, so Google shows its consent screen and mints a new device-bound refresh token, and none sends
- * `include_granted_scopes`, so a later Read sign-in returns no marker.
- */
-export function authorizationParams(level: Level): Readonly<Record<string, string>> {
-  return { scope: scopesFor(level).join(" "), prompt: "consent", access_type: "offline", response_type: "code" }
-}
-
-/** Parameters an authorization request must never carry. */
-export const FORBIDDEN_AUTHORIZATION_PARAMS: readonly string[] = ["include_granted_scopes"]
-
-/**
- * Google's revocation endpoints. The plugin never calls them: Google revokes every scope the person granted the
- * client's project, signing them out of every app on the same client. Sign-out and replacement are local (a new DPoP key
- * at each sign-in; the old key and refresh token deleted). The fakes fail a test on any request to one.
- */
-export const REVOKE_ENDPOINTS: readonly string[] = ["https://oauth2.googleapis.com/revoke", "https://accounts.google.com/o/oauth2/revoke"]
-
 /**
  * What the plugin's sign-in method stores with OpenCode's credential, beside the refresh token and the client. Written
  * only by the sign-in method, and `level: "write"` only when the form's Read and write was chosen and acknowledged.

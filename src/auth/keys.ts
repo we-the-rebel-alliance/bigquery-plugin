@@ -9,7 +9,7 @@
  * unusable without ever calling Google's project-wide `/revoke` (design §3.1).
  */
 import { createHash, generateKeyPairSync, randomBytes } from "node:crypto"
-import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
 import { homedir } from "node:os"
 import { join } from "node:path"
 
@@ -27,7 +27,7 @@ export interface DpopKey {
   readonly jwk: PublicJwk & { readonly d: string }
 }
 
-/** The plugin's own state folder, as `src/wiring.ts` names it: `$XDG_STATE_HOME/bigquery-plugin`. */
+/** The plugin's own state folder, as `src/index.ts` names it: `$XDG_STATE_HOME/bigquery-plugin`. */
 export function stateDirOf(env: NodeJS.ProcessEnv = process.env): string {
   return join(env.XDG_STATE_HOME || join(homedir(), ".local", "state"), "bigquery-plugin")
 }
@@ -114,20 +114,6 @@ export function readKey(stateDir: string, alias: string, keyId?: string): DpopKe
   if (thumbprint(key.jwk) !== key.keyId) return undefined
   if (keyId !== undefined && keyId !== key.keyId) return undefined
   return key
-}
-
-/**
- * Deletes the key, and only that file. Sign-out deletes it here; a new sign-in replaces it through `writeKey`'s rename,
- * so the old record's `keyId` stops matching. Google's `/revoke` is never called.
- */
-export function deleteKey(stateDir: string, alias: string): boolean {
-  if (!ALIAS.test(alias)) return false
-  const path = keyPath(stateDir, alias)
-  if (!existsSync(path)) return false
-  // A symbolic link would make this delete a file outside the plugin's own folder; the plugin only writes regular files.
-  if (!statSync(path).isFile()) return false
-  rmSync(path, { force: true })
-  return true
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

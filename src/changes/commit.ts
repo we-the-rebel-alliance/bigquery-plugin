@@ -185,7 +185,6 @@ export async function commitChange(category: Category, plan: PlannedChange, cont
     status = await context.ports.bigquery.run(request, context.signal);
   } catch (error) {
     const failure = asCallError(error, "The change job did not start");
-    const job = { project: prepared.project, jobId, location: prepared.location };
     // A stopped call: the job may have been created, so the answer does not claim a state.
     if (failure.code === "CANCELLED") throw new BigQueryError("CANCELLED", `The commit was stopped; the change may or may not have been applied (job ${jobId})`, `Check jobs before planning the change again.`);
     // A 5xx or a transport failure may have created the job (design §8): the change is never sent twice.

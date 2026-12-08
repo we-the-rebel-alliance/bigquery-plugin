@@ -19,8 +19,3 @@ export function quoteLiteral(value: string): string {
 export function tableSql(ref: TableReference): string {
   return `${quoteIdent(ref.projectId)}.${quoteIdent(ref.datasetId)}.${quoteIdent(ref.tableId)}`
 }
-
-/** `\`project\`.\`dataset\`.INFORMATION_SCHEMA.<view>` */
-export function informationSchemaSql(project: string, dataset: string, view: string): string {
-  return `${quoteIdent(project)}.${quoteIdent(dataset)}.INFORMATION_SCHEMA.${view}`
-}

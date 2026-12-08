@@ -11,12 +11,10 @@
 import { type Category, COMMITTER, PLANNER } from "../constants.js";
 import { BigQueryError } from "../domain/errors.js";
 import type { PlannedChange, PlannedRead, PlannedStatement } from "../domain/plans.js";
-import { cacheOf } from "../guards/cache.js";
 import { capAndBudget, usdFor } from "../guards/cost.js";
 import { isFenced } from "../guards/fence.js";
 import { createLexer, significantTokens } from "../guards/lexer.js";
 import { type PreparedRead, prepareRead, readContext } from "../guards/read.js";
-import { RowPolicyProber, type RowVerdict } from "../guards/rowpolicy.js";
 import { sessionHash } from "../guards/session.js";
 import type { AccountSettings } from "../guards/settings.js";
 import type { HandlerContext } from "../handlers/context.js";
@@ -156,52 +154,6 @@ export function checkTargets(fence: AccountSettings["fence"], statementType: str
     );
   }
   assertTargetsFenced(fence, targets);
-}
-
-/** The referenced objects as the plan's output shows them, with the facts the dry run and expansion saw. */
-export async function referencedRecords(prepared: PreparedRead, context: HandlerContext): Promise<Record<string, unknown>[]> {
-  const out: Record<string, unknown>[] = [];
-  const prober = new RowPolicyProber(
-    { ports: context.ports, account: context.account, project: prepared.project, signal: context.signal },
-    cacheOf<RowVerdict>(context.ports.clock, "rowpolicy", 10 * 60_000, () => context.ports.clock.now()),
-  );
-  for (const facts of prepared.tables) out.push(tableRecord("table", facts, await rowVerdict(prober, facts)));
-  for (const facts of prepared.views) out.push(tableRecord("view", facts));
-  for (const routine of prepared.routines) {
-    const ref = routine.routineReference;
-    out.push({
-      kind: "routine",
-      name: `${ref.projectId}.${ref.datasetId}.${ref.routineId}`,
-      type: routine.routineType ?? "",
-      language: routine.language ?? "",
-      remote: routine.remoteFunctionOptions !== undefined,
-    });
-  }
-  for (const graph of prepared.statistics.referencedPropertyGraphs ?? []) {
-    out.push({ kind: "property graph", name: `${graph.projectId}.${graph.datasetId}.${graph.propertyGraphId}` });
-  }
-  return out;
-}
-
-function tableRecord(kind: "table" | "view", facts: PreparedRead["tables"][number], rowSecured?: boolean | "unknown"): Record<string, unknown> {
-  return {
-    kind,
-    name: facts.name,
-    type: facts.info.type ?? "",
-    ...(facts.location !== undefined ? { location: facts.location } : {}),
-    storage: facts.storage,
-    tagged: [...facts.tagged],
-    ...(rowSecured !== undefined ? { rowSecured } : {}),
-    bytes: facts.numBytes,
-    ...(facts.whyNotNative !== undefined ? { whyNotNative: facts.whyNotNative } : {}),
-  };
-}
-
-/** A native data table's row-access verdict; a view, an external table or an unknown type has no policy of its own. */
-async function rowVerdict(prober: RowPolicyProber, facts: PreparedRead["tables"][number]): Promise<boolean | "unknown" | undefined> {
-  if (facts.kind !== "data" || facts.storage !== "native") return undefined;
-  const verdict = await prober.probe(facts);
-  return verdict.state === "secured" ? true : verdict.state === "unknown" ? "unknown" : false;
 }
 
 /** The plan's referenced names. */

@@ -189,16 +189,24 @@ describe("repository style", () => {
     expect(JSON.stringify(jobs.build)).toContain("actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9");
   });
 
-  test("the Release calls the reusable plugin release, which names its files by bare name", () => {
+  test("the Release calls the reusable plugin release, whose files the verify job checks against SHA256SUMS", () => {
     const release = read(RELEASE);
-    const job = (workflow(RELEASE).jobs ?? {}).release;
+    const jobs = workflow(RELEASE).jobs ?? {};
+    const job = jobs.release;
     expect(job?.uses, "release.yml does not call the reusable plugin release").toBe(
       `${REUSABLE}/reusable-plugin-release.yml@${PIN}`,
     );
     expect(job?.permissions, "the calling job cannot create the Release").toEqual({ contents: "write" });
     expect(job?.with?.runner).toBe("boxd-public");
-    expect(release, "release.yml still writes its own sums").not.toContain("sha256sum");
-    expect(release, "release.yml still works around the contract's URL").not.toContain("insteadOf");
+    // The reusable release writes the sums; this repository's verify job downloads the published files and checks them,
+    // so a person installs exactly what the build wrote.
+    expect(jobs.verify?.needs, "the verify job does not wait for the Release").toEqual(["release"]);
+    expect(jobs.verify?.permissions, "the verify job needs no write token").toEqual({ contents: "read" });
+    expect(
+      (jobs.verify?.steps ?? []).map((step) => step.run).filter((run): run is string => typeof run === "string"),
+      "release.yml does not verify SHA256SUMS",
+    ).toEqual([expect.stringContaining("sha256sum -c SHA256SUMS")]);
+    expect(release, "release.yml works around the contract's URL").not.toContain("insteadOf");
   });
 
   test("no organisation default is copied here", () => {

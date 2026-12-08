@@ -166,7 +166,7 @@ export function toErrorProto(value: unknown): { readonly reason?: string; readon
   return Object.keys(proto).length > 0 ? proto : undefined
 }
 
-/** A `getQueryResults` page: its rows stay in Google's `f`/`v` form for `src/process/values.ts`. */
+/** A `getQueryResults` page: its rows stay in Google's `f`/`v` form for `src/guards/results.ts`. */
 export function toResultPage(page: QueryResultsWire): ResultPage {
   return {
     complete: page.jobComplete === true,

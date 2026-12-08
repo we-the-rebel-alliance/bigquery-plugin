@@ -63,4 +63,6 @@ credential; the device key stays under that folder until it is deleted, and a ne
 
 ## Reporting a problem
 
-See [SECURITY.md](https://github.com/we-the-rebel-alliance/bigquery-plugin/blob/master/SECURITY.md).
+Do not open a public issue for a security problem. Report it privately through the repository's
+[security advisory form](https://github.com/we-the-rebel-alliance/bigquery-plugin/security/advisories/new), with the
+version, the smallest reproduction and the impact.
