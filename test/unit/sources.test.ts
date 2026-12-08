@@ -189,7 +189,7 @@ describe("sources", () => {
     expect(answer.name).toBe("bigquery");
     expect(answer.version).toBe(packageVersion);
     expect(answer.state).toBe("ready");
-    expect(answer.host).toEqual({ version: "2.4.1", range: ">=2.4.1 <2.5.0", tested: ["2.4.1"] });
+    expect(answer.host).toEqual({ version: "2.4.5", range: ">=2.4.1 <2.5.0", tested: ["2.4.5"] });
     expect((answer.accounts as { alias: string; state: string }[]).map((account) => [account.alias, account.state])).toEqual([
       ["work", "ready"],
       ["personal", "ready"],

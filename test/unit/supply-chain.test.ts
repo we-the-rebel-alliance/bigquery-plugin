@@ -1,4 +1,4 @@
-// GHSA-ghv9-86vm-4v8m: a cross-spawn before 7.1.2 lets a batch file on Windows inject a command. Every @opencode 2.4.1
+// GHSA-ghv9-86vm-4v8m: a cross-spawn before 7.1.2 lets a batch file on Windows inject a command. Every @opencode 2.4.5
 // package pins cross-spawn 7.0.6 exactly, so no dependency bump reaches it and package.json's `overrides` entry is what
 // moves every copy. This reads the lockfile npm installs from, so a lock that slips back below 7.1.2 fails here.
 import { readFileSync } from "node:fs";

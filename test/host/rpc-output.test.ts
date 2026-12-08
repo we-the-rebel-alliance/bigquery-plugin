@@ -1,4 +1,4 @@
-// The RPC output proof on OpenCode 2.4.1: `events_list` answers a populated page through the host's RPC door. Its
+// The RPC output proof on OpenCode 2.4.5: `events_list` answers a populated page through the host's RPC door. Its
 // page schema carries `pattern` keywords, and v0.4.1 is the contract release that attaches the Standard Schema validator
 // to output schemas, so this call succeeds instead of answering `rpc.invalid_output`.
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -21,7 +21,7 @@ afterEach(() => {
   else process.env[TOKEN_ENV] = originalToken;
 });
 
-/** The built plugin on the real 2.4.1 host, with a token account and the fake Google hosts behind its provider. */
+/** The built plugin on the real 2.4.5 host, with a token account and the fake Google hosts behind its provider. */
 async function createHost() {
   if (!existsSync(ENTRY)) throw new Error("dist/index.js is missing: run `npm run bundle` before the host test");
   const { default: plugin } = (await import(pathToFileURL(ENTRY).href)) as { default: { id: string; setup: (context: unknown) => unknown } };
@@ -55,7 +55,7 @@ async function createHost() {
   const host = await sdk.OpenCode.create({
     plugins: [wrapper as never],
     config: { directory: work },
-    app: { name: "opencode", version: "2.4.1" },
+    app: { name: "opencode", version: "2.4.5" },
     log: { level: "error", emit: () => undefined },
   });
   const session = await host.sessions.create({ location: { directory: work }, agent: "build", permissions: [] });
@@ -63,7 +63,7 @@ async function createHost() {
   return { host, session, work };
 }
 
-describe("the built plugin's RPC output on the real 2.4.1 host", () => {
+describe("the built plugin's RPC output on the real 2.4.5 host", () => {
   test("events_list answers a populated page without rpc.invalid_output", async () => {
     process.env[TOKEN_ENV] = TEST_TOKEN;
     const { host, session, work } = await createHost();

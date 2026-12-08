@@ -30,7 +30,7 @@ Google OAuth (`accounts.via: "integration"`). There is no MCP server and no `bq`
 | `npm run bundle` | builds the committed `dist/index.js` from `src/index.ts` with esbuild |
 | `npm test` | the unit tests and the real-host skill test (the host test needs a built `dist/`) |
 | `.venv/bin/mkdocs build --strict` | the docs site, after `python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt` |
-| `npx plugin-kit check` | the contract's gate alone: T0, the declaration, the recorded sources and accounts, status, bus, grants, T1 on 2.4.1 and the unsupported-host refusal, docs drift, forbidden, bundled kit |
+| `npx plugin-kit check` | the contract's gate alone: T0, the declaration, the recorded sources and accounts, status, bus, grants, T1 on 2.4.5 and the unsupported-host refusal, docs drift, forbidden, bundled kit |
 | `npx plugin-kit docs` | regenerates the generated doc sections from the manifest |
 | `RECORD_CONFORMANCE=1 npx vitest run test/unit/conformance.test.ts` then `npx plugin-kit record --account <alias>` | rewrites and redacts `fixtures/conformance.json`; a normal test reads it |
 | `npx plugin-kit release <version>` | cuts a `0.0.x` tag on master; CI publishes the Release |
@@ -55,7 +55,7 @@ src/
   handlers/           the one handler table, its JSON Schemas, and status
   skills.ts           reads skills/*/SKILL.md and registers each with ctx.skill.transform
 test/unit/            handler, provider, guard and skill tests; the conformance test checks fixtures/conformance.json
-test/host/            the built bundle in the real OpenCode 2.4.1 host: every skill id is registered after load
+test/host/            the built bundle in the real OpenCode 2.4.5 host: every skill id is registered after load
 skills/               bigquery and bigquery-sql
 docs/                 the MkDocs site: getting started, guides, reference and development
 mkdocs.yml            the site's Material theme, plugins, extensions and nav
@@ -80,7 +80,7 @@ mkdocs.yml            the site's Material theme, plugins, extensions and nav
 8. **Greenfield:** no compatibility code, legacy paths, deprecated aliases, dead code or app-specific code. Delete rather
    than deprecate.
 9. **One provider endpoint**, named once in `src/provider/endpoints.ts`.
-10. **Public OpenCode API only** (`@opencode/plugin` 2.4.1); the kit's forbidden list is final.
+10. **Public OpenCode API only** (`@opencode/plugin` 2.4.5); the kit's forbidden list is final.
 
 ## Contract wiring
 
