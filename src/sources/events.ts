@@ -351,7 +351,7 @@ export async function eventsPage(deps: SourceDeps, input: unknown): Promise<Even
 
   let first: { readonly listing: Listing; readonly items: Item[] } | undefined
   if (starting) {
-    const started = await startRead(deps, projects, state, floorOf, noteUnreachable)
+    const started = await startRead(deps, projects, floorOf, noteUnreachable)
     first = started
     starting = false
     // Held locations: a new one keeps this read's frontier and floor; one Google reaches again is walked from its own.
@@ -483,7 +483,6 @@ export async function eventsPage(deps: SourceDeps, input: unknown): Promise<Even
 async function startRead(
   deps: SourceDeps,
   projects: readonly string[],
-  state: CursorState,
   floorOf: () => number,
   noteUnreachable: (index: number, locations: readonly string[]) => void,
 ): Promise<{ readonly listing: Listing; readonly items: Item[]; readonly googleNow: number | undefined; readonly unfinished: readonly number[]; readonly complete: boolean }> {

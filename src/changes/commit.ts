@@ -123,7 +123,7 @@ export async function commitChange(category: Category, plan: PlannedChange, cont
         "Name the source with a project, dataset and table (backquoted where it needs to be), or ask the person to remove the fence.",
       );
     }
-    freshTargets = changeTargets(wholeTargets, statementTarget(statement.sql, prepared.statementType, prepared.project), sources.targets);
+    freshTargets = changeTargets(wholeTargets, statementTarget(statement.sql, prepared.project), sources.targets);
     checkTargets(rc.settings.fence, prepared.statementType, freshTargets, "statement");
   }
   let classification: Classification;
@@ -261,7 +261,7 @@ export async function runPlannedRead(plan: PlannedRead, context: HandlerContext)
     maxBytes: statement.capBytes,
     timeoutSeconds: Math.min(statement.jobTimeoutSeconds, context.options.uncappedTimeoutSeconds),
   });
-  return queryResult(prepared, run);
+  return queryResult(run);
 }
 
 /** A read's answer: the columns and rows, the job, and what it cost. */
@@ -283,7 +283,7 @@ export interface ReadRunAnswer {
 }
 
 /** One finished or running read, as every query-shaped method answers. Exported for `query` and the sources. */
-export function queryResult(prepared: PreparedRead, run: ReadRun): ReadRunAnswer {
+export function queryResult(run: ReadRun): ReadRunAnswer {
   const costFields = { bytesProcessed: run.bytesProcessed, bytesBilled: run.bytesBilled, costUsd: run.usd, cacheHit: run.cacheHit };
   if (run.state === "failed") {
     const billed = run.bytesBilled > 0 ? `, and ${run.bytesBilled} bytes were billed` : "";

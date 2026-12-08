@@ -243,7 +243,7 @@ async function inspected(input: PlanInput, context: HandlerContext): Promise<{ p
         "Name the source with a project, dataset and table (backquoted where it needs to be), or ask the person to remove the fence.",
       );
     }
-    targets = changeTargets(wholeTargets, statementTarget(input.sql, prepared.statementType, prepared.project), sources.targets);
+    targets = changeTargets(wholeTargets, statementTarget(input.sql, prepared.project), sources.targets);
     checkTargets(rc.settings.fence, prepared.statementType, targets, "statement");
   }
   return { prepared, targets, references, ...(script === undefined ? {} : { script }) };

@@ -134,7 +134,7 @@ async function oneStatement(input: ScriptInput, text: string): Promise<ScriptSta
       text,
       firstLine: line,
       type,
-      targets: changeTargets(server, statementTarget(text, type, input.project), sources.targets),
+      targets: changeTargets(server, statementTarget(text, input.project), sources.targets),
       references: referencesOf(statistics),
       determined: true,
       sourceMissing: sources.required && sources.targets.length === 0,

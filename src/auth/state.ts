@@ -2,11 +2,10 @@
  * The seam between the auth port and OpenCode's integration directory, plus the state one plugin instance shares between
  * them.
  *
- * `createAuthPort` is built before the plugin's `setup` has registered the handlers (`src/index.ts` has a `context`
- * but no `register` yet), and OpenCode owns the credential store. Both sides therefore key this state by the exact
- * `Options` object the plugin passed to `createPorts` and to `registerAuth`; the planned setup call passes one object
- * to both. A second plugin instance in one process gets its own entry, and disposing one registration does not detach
- * another.
+ * `attachAuthHost` and `createAuthPort` are both built before `register` runs, and OpenCode owns the credential store.
+ * Both sides therefore key this state by the exact `Options` object the plugin passed to them; `src/index.ts` builds
+ * one object and hands it to `attachAuthHost`, `createAuthPort`, `createProvider` and the handlers. A second plugin
+ * instance in one process gets its own entry, and disposing one registration does not detach another.
  *
  * The types are structural twins of the public plugin API's connection surface, so no private host package is imported.
  */
