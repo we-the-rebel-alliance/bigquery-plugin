@@ -7,6 +7,9 @@ name: Release
 #
 # The calling job grants `contents: write`, which the Release needs. Only the owner decides a release; an agent never
 # pushes a tag on its own.
+#
+# After the Release exists, the `verify` job downloads its files and runs `sha256sum -c SHA256SUMS` against them, so the
+# published files are proved to be the ones the build wrote, as a person installing them would check.
 
 on:
   push:
@@ -28,3 +31,22 @@ jobs:
     uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-release.yml@9845d9676dc7424f09171cec82ebefa97e77b88a
     with:
       runner: boxd-public
+
+  verify:
+    name: verify
+    needs: [release]
+    runs-on: boxd-public
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Download the Release's files and check them against SHA256SUMS
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          mkdir -p release
+          gh release download "$TAG" --repo "$REPO" --dir release
+          (cd release && sha256sum -c SHA256SUMS)

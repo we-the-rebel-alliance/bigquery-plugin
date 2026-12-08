@@ -465,7 +465,7 @@ export async function query(input: QueryInput, context: HandlerContext): Promise
   );
   const run = await runRead(rc, prepared, { maxRows: input.maxRows ?? context.options.maxRows, waitSeconds: input.wait ?? 30 });
   await context.bus.emit("changed", { capability: "bigquery.jobs", account: context.account, reason: "read" });
-  return queryResult(prepared, run);
+  return queryResult(run);
 }
 
 // ── job ──────────────────────────────────────────────────────────────────

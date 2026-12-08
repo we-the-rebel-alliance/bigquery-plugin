@@ -7,7 +7,6 @@ import { type HandlerDeps, withCall } from "./context.js";
 import { fileHandlers } from "./files.js";
 import { estimate, job, jobs, list, profile, query, search, table } from "./reads.js";
 import {
-  EMPTY,
   ESTIMATE_INPUT,
   ESTIMATE_OUTPUT,
   JOB_INPUT,

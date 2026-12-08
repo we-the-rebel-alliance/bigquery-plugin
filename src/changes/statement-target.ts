@@ -20,7 +20,7 @@ const label = (parts: readonly string[]) => parts.map((part) => (SAFE_PART.test(
 const OBJECT_WORDS = new Set(["TABLE", "VIEW", "SCHEMA", "MODEL", "FUNCTION", "PROCEDURE"])
 
 /** The destination a statement's leading keywords name, or undefined when it cannot be read safely. */
-export function statementTarget(sql: string, statementType: string, project: string): Target | undefined {
+export function statementTarget(sql: string, project: string): Target | undefined {
   const lexed = createLexer().lex(sql)
   if (!lexed.ok) return undefined
   const tokens = significantTokens(lexed.tokens)

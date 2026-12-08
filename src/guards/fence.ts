@@ -50,15 +50,3 @@ export function assertFenced(fence: Fence | undefined, objects: readonly FenceOb
     )
   }
 }
-
-/** The datasets a fence names outright, for a tool that must walk datasets rather than one SQL statement. */
-export function allowedDatasets(fence: Fence | undefined): { readonly project: string; readonly dataset: string }[] {
-  if (!fence?.allow) return []
-  const out: { project: string; dataset: string }[] = []
-  for (const pattern of fence.allow) {
-    if (pattern.includes("*")) continue
-    const [project, dataset] = pattern.split(".")
-    if (project && dataset) out.push({ project, dataset })
-  }
-  return out
-}

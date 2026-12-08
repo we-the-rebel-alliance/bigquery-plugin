@@ -1,6 +1,6 @@
 /**
  * The ports: every boundary between the plugin's decisions and the outside world, as interfaces. Each package builds
- * against these, and `test/fake/ports.ts` has a fake for each, so the packages build in parallel (docs/ownership.md).
+ * against these, and `test/support/harness.ts` has a fake for each, so the packages build in parallel.
  *
  * - `BigQueryPort` (package B builds it over `fetch`): BigQuery's REST calls. Dry runs and runs go through jobs.insert
  *   with a client-chosen job id; jobs.query only for the bind-time estimate of a saved query.
@@ -12,7 +12,6 @@
  * Every call takes the call's `signal`; a stopped call aborts its request.
  */
 import type {
-  Accuracy,
   DatasetReference,
   DryRunStatistics,
   GoogleErrorProto,
@@ -205,10 +204,4 @@ export interface Ports {
   readonly auth: AuthPort
   readonly ledger: LedgerPort
   readonly clock: Clock
-}
-
-/** The dry run's numbers as the guards read them. */
-export interface Estimate {
-  readonly bytes: number
-  readonly accuracy?: Accuracy
 }

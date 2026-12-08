@@ -1,14 +1,13 @@
 /**
  * Every error the plugin raises, in one table: what the code means, the state a tool result carries with it, and what
- * to do next. A message reads `CODE: What happened. Next step: What to do.` The README's Troubleshooting table and
- * docs/configuration.md's Errors table are generated from this table (`node scripts/docs-errors.mjs`), and a test keeps
- * them equal.
+ * to do next. A message reads `CODE: What happened. Next step: What to do.` `plugin-kit docs` writes the README's
+ * Errors table from the contract's own codes, and `src/refusals.ts` maps each plugin code to one of them.
  *
  * `message` and `next` are built only from codes and validated identifiers (`src/domain/identifiers.ts`), never from
  * Google's text or the data: Google's message stays on the error for a log and never enters a refusal's line.
  *
- * `owner` names the package that raises the code (docs/ownership.md); Day 0 raises the setup and contract codes.
- * This module imports nothing, so scripts can load it directly.
+ * `owner` names the package that raises the code, so a failure is read from the right one. This module imports
+ * nothing, so scripts can load it directly.
  */
 
 /** The state a tool result carries with a code. `setup` codes stop the plugin from loading, or are shown by status. */
@@ -326,8 +325,6 @@ export const ErrorCode = {
 
 export type ErrorCode = keyof typeof ErrorCode
 
-export const ERROR_CODES = Object.keys(ErrorCode).sort() as readonly ErrorCode[]
-
 /** Warnings: a result that ran, with something the model should know. Never a refusal. */
 export const WarningCode = {
   ESTIMATE_LOWER_BOUND: "The estimate is a lower bound, such as for an external source.",
@@ -341,16 +338,10 @@ export const WarningCode = {
 } as const
 
 export type WarningCode = keyof typeof WarningCode
-export const WARNING_CODES = Object.keys(WarningCode).sort() as readonly WarningCode[]
 
 /** Why a read needs a plan (`NEEDS_PLAN`'s `reason`). */
 export const NEEDS_PLAN_REASONS = ["CAP_NOT_ENFORCEABLE", "EXTERNAL_EFFECTS", "UNRESOLVED_REFERENCE"] as const
 export type NeedsPlanReason = (typeof NEEDS_PLAN_REASONS)[number]
-
-
-export function isErrorCode(value: string): value is ErrorCode {
-  return Object.hasOwn(ErrorCode, value)
-}
 
 /** The one error text: `CODE: What happened. Next step: What to do.` Both parts are sentences. */
 export const errorText = (code: ErrorCode, detail: string, next: string = ErrorCode[code].next) =>

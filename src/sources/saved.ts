@@ -22,23 +22,9 @@ import type { SourceDeps } from "./events.js"
 import { cut, DEFAULT_MAX_BYTES, nameOf, readTable, type SnapshotAnswer, SOURCE_SECONDS } from "./table.js"
 
 /**
- * The operations the source declares: `saved_read` carries them, and the register asserts its own action
- * (`bigquery.saved_read`) on each `<account>:<operation>` before the handler runs.
+ * The functions whose value changes per call: a query with one cannot be served from BigQuery's cache.
  */
-export const SAVED_OPERATIONS: readonly string[] = [
-  "bigquery.jobs.getQueryResults",
-  "bigquery.jobs.query",
-  "bigquery.routines.get",
-  "bigquery.rowAccessPolicies.list",
-  "bigquery.tabledata.list",
-  "bigquery.tables.get",
-]
-
-/** The functions whose value changes per call: a query with one cannot be served from BigQuery's cache. */
 const NON_CACHEABLE = /\bCURRENT_(?:DATE|DATETIME|TIME|TIMESTAMP)\b|\bRAND\s*\(|\bGENERATE_UUID\s*\(|\bSESSION_USER\b/i
-
-/** The bind step's one operation: a free `jobs.query` dry run per saved query. */
-export const SUGGEST_OPERATIONS: readonly string[] = ["bigquery.jobs.queryEstimate"]
 
 /** Whether a name is inside the confirmed scope's `queries`; no scope is the whole source. */
 function inScope(name: string, scope: Readonly<Record<string, string | readonly string[]>> | undefined): boolean {

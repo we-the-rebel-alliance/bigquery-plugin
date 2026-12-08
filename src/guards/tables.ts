@@ -40,7 +40,6 @@ export const NUMERIC_TYPES = new Set(["INT64", "FLOAT64", "NUMERIC", "BIGNUMERIC
 export const GROUPABLE = new Set(["STRING", "BYTES", "INT64", "FLOAT64", "NUMERIC", "BIGNUMERIC", "DATE", "TIME", "DATETIME", "TIMESTAMP", "BOOL"])
 
 export const isOrderable = (type: string) => ORDERABLE.has(type.toUpperCase())
-export const isRepeated = (field: SchemaField) => field.mode === "REPEATED"
 /** A column whose value cannot be counted, compared or grouped as a scalar: a STRUCT, a RECORD or JSON. */
 export const isStruct = (field: SchemaField) => {
   const type = field.type.toUpperCase()

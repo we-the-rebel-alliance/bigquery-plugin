@@ -57,6 +57,8 @@ The required check on `master` is `ci`, so a site that does not build blocks the
 `master` and is `v` followed by the version in `package.json`, then publishes the GitHub Release from the committed
 `dist/` with the packed tarball, the conformance report and `SHA256SUMS`. It checks the files against `SHA256SUMS`
 before publishing, and each sum names its file by bare name, so the check also passes in a folder a person downloads.
+A second job, `verify`, needs the Release, downloads its published files and runs `sha256sum -c SHA256SUMS` against
+them, so what a person sees is what the build wrote. It holds `contents: read` only.
 
 `.github/workflows/docs.yml` builds the site and publishes it to
 <https://we-the-rebel-alliance.github.io/bigquery-plugin/> on a push to `master`, with `actions/deploy-pages` and its

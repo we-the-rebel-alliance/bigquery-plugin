@@ -24,7 +24,7 @@
  * - `g`: 1 once this read answered its gap, so no later page repeats it.
  *
  * Worst case: about 260 characters with no location held; with four held mid-read, each a 32-character name, four
- * 13-digit times, a project index and a hash, measured at under 1,024 in test/unit/sources/clock.test.ts. A cursor
+ * 13-digit times, a project index and a hash, measured at under 1,024 in `test/unit/sources.test.ts`. A cursor
  * that would not fit fails the page with `UNAVAILABLE` and the cursor waits.
  */
 import { canonicalScope, decodeBoundCursor, encodeBoundCursor, MAX_CURSOR_LENGTH, type Scope } from "@we-the-rebel-alliance/plugin-contract/cursor"
