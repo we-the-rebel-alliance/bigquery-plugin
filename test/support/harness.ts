@@ -107,7 +107,7 @@ export function harness(raw: Record<string, unknown> = {}, fake: { readonly tie?
   const ports = createProvider({ options, auth, fetch: google.fetch, clock, stateDir })
   const emissions: Emission[] = []
   const accountProblems: string[] = []
-  const handlers = createHandlers({ manifest: installed, ports, options, version, hostVersion: "2.4.1", accountProblems })
+  const handlers = createHandlers({ manifest: installed, ports, options, version, hostVersion: "2.4.5", accountProblems })
   const plan = accountsOf(installed, base as Record<string, unknown>)
   return { manifest: installed, options, ports, auth, google, handlers, profiles: plan.ok ? plan.value.accounts : [], emissions, accountProblems }
 }

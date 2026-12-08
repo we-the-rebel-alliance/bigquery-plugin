@@ -31,7 +31,7 @@ parses its frontmatter as YAML, so a folded or literal block (`>`, `|` and their
 written text, never the marker. It checks that the frontmatter `name` equals the directory, that the description is
 non-empty and that the body is non-empty, and registers the skill through `ctx.skill.transform`; the registration is
 disposed with the plugin. A skill that cannot be read refuses setup
-with a clear error rather than loading a partial set. `test/host/skills.test.ts` proves it on the real OpenCode 2.4.1
+with a clear error rather than loading a partial set. `test/host/skills.test.ts` proves it on the real OpenCode 2.4.5
 host: it loads the built bundle, prompts once to activate it, and reads the host's own skill list.
 
 ## The provider client
@@ -68,7 +68,7 @@ provider answer is cached by the plugin: a `reader` app keeps its own cache and 
 
 ## OpenCode APIs used
 
-`@opencode/plugin` 2.4.1 only: `ctx.app.version`, `ctx.options`, `ctx.integration` (the credential store),
+`@opencode/plugin` 2.4.5 only: `ctx.app.version`, `ctx.options`, `ctx.integration` (the credential store),
 `ctx.agent.list()` through the contract's status call, and what `register` uses (tools, RPC, permission, session). No
 private host package is imported.
 

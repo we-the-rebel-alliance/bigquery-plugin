@@ -17,7 +17,7 @@ const ACCOUNT = "work";
 const TOKEN_ENV = ["BQ", "TOKEN"].join("_");
 const TEST_TOKEN = ["test", "token"].join("-");
 const OPTIONS = { access: "all", accounts: { work: { mode: "token", tokenEnv: TOKEN_ENV, billingProject: "alpha-analytics" } } };
-const installed = { package: packageFile.name, version: "0.0.3", directory: process.cwd(), manifest, hash: manifestHash(manifest) };
+const installed = { package: packageFile.name, version: "0.0.4", directory: process.cwd(), manifest, hash: manifestHash(manifest) };
 const originalFetch = globalThis.fetch;
 
 interface RpcHandler {
@@ -37,7 +37,7 @@ function makeContext(store: Map<string, unknown>) {
   const handlers: Record<string, RpcHandler> = {};
   let failWrites = (store as { failWrites?: boolean }).failWrites === true;
   const context = {
-    app: { name: "opencode", version: "2.4.1" },
+    app: { name: "opencode", version: "2.4.5" },
     location: { directory: process.cwd() },
     options: OPTIONS,
     agent: {

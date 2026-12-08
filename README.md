@@ -32,8 +32,8 @@ side by side.
   repository is BigQuery's methods for OpenCode alone.
 - **Publishes:** a GitHub Release for each `v<version>` tag with the packed plugin tarball (manifest capabilities
   version 1, on plugin-contract v0), its conformance report (plugin-contract v0) and `SHA256SUMS`; nothing to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.4.1, pinned in `package-lock.json` at commit
-  `ae5b758c92cc6652d8738ce130b766026cfbbabd`; OpenCode's `@opencode/plugin` 2.4.1 host API; and Google's BigQuery
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.4.3, pinned in `package-lock.json` at commit
+  `a1c2ddc6f4337d061285081cb70a884ce8891f90`; OpenCode's `@opencode/plugin` 2.4.5 host API; and Google's BigQuery
   REST API v2 with OAuth 2.0, which carry no version pin.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode from the release tag; `deploy` does not run it,
   and no hosted fleet pins it.
@@ -57,10 +57,10 @@ side by side.
 
 ```sh
 # 1. Install (OpenCode >=2.4.1 <2.5.0)
-opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.3
+opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.4
 
 # 2. Name the billing project in opencode.json
-#    { "plugins": [ { "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.3",
+#    { "plugins": [ { "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.4",
 #                     "options": { "accounts": { "default": { "billingProject": "my-project-1234" } } } } ] }
 
 # 3. Start OpenCode, sign in, then ask
@@ -105,7 +105,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full loop, and [AGENTS.md](AGENTS
 The owner cuts a release on `master` with `npx plugin-kit release <version>`, which tags `v<version>`. The tag runs
 `.github/workflows/release.yml`: it checks that the tag is on `master` and is `v` followed by the version in
 `package.json`, and publishes a GitHub Release with the packed tarball, the conformance report and `SHA256SUMS`.
-Releases are not published to npm; a consumer pins the tag, as `github:we-the-rebel-alliance/bigquery-plugin#v0.0.3`
+Releases are not published to npm; a consumer pins the tag, as `github:we-the-rebel-alliance/bigquery-plugin#v0.0.4`
 does.
 
 ## Licence
@@ -201,7 +201,7 @@ a reason is redacted and cut to one line.
 | `INPUT_INVALID` | the input does not match the method's schema |
 | `SOURCE_UNKNOWN` | the plugin declares no such source |
 | `SCHEMA_VIOLATION` | an answer does not keep the contract's shape |
-| `PERMISSION_DENIED` | the person's grant does not cover the call |
+| `PERMISSION_DENIED` | the person's grant does not cover the call, or the person declined the change |
 | `PLAN_INVALID` | the plan is missing, or belongs to another method |
 | `PLAN_USED` | the plan was already used by an earlier commit |
 | `GRANT_INVALID` | the action grant did not verify, or was already spent |

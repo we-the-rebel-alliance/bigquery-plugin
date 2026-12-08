@@ -1,4 +1,4 @@
-// The real-host surface proof on OpenCode 2.4.1: load the built bundle into the embedded `@opencode/sdk` host, prompt
+// The real-host surface proof on OpenCode 2.4.5: load the built bundle into the embedded `@opencode/sdk` host, prompt
 // once so the plugin activates, and read what the host itself reports.
 //
 // The contract's `register` does not register skills, so the skills test is the only proof that `skills/*/SKILL.md`
@@ -122,7 +122,7 @@ async function createHost() {
   const host = await sdk.OpenCode.create({
     plugins: [wrapper as never],
     config: { directory: work },
-    app: { name: "opencode", version: "2.4.1" },
+    app: { name: "opencode", version: "2.4.5" },
     log: { level: "error", emit: () => undefined },
   });
   const session = await host.sessions.create({ location: { directory: work }, agent: "build", permissions: [] });
@@ -157,7 +157,7 @@ function skillDirectories(): string[] {
     .sort();
 }
 
-describe("the built plugin on the real 2.4.1 host", () => {
+describe("the built plugin on the real 2.4.5 host", () => {
   test("every skills/<id>/SKILL.md id is registered after load", async () => {
     const expected = skillDirectories();
     expect(expected.length).toBeGreaterThan(0);
