@@ -40,8 +40,8 @@ host: it loads the built bundle, prompts once to activate it, and reads the host
 `fetch` with a bearer token from the auth port, at most eight requests in flight, jittered retries for idempotent calls
 and runs that carry a client job id, and Google's failures mapped to the plugin's codes. `bigquery.ts` is the REST v2
 surface: `jobs.insert` for dry runs and runs, `jobs.getQueryResults` for rows, `jobs.get`/`jobs.list`, `jobs.cancel`,
-`projects.list`, `datasets.list`, `tables.list`/`tables.get`, `tabledata.list`, `routines.list`/`routines.get`,
-`rowAccessPolicies.list` and `tables.testIamPermissions`. The request body is built from the port's own fields, so the
+`projects.list`, `datasets.list`, `tables.list`/`tables.get`, `tabledata.list`, `routines.list`/`routines.get` and
+`rowAccessPolicies.list`. The request body is built from the port's own fields, so the
 read path cannot be turned into something else by passing extra keys: no destination table, write disposition, session
 or connection property is ever sent.
 

@@ -8,9 +8,6 @@ import type { Options } from "../options.js";
 import type { AuthPort, Clock, Ports } from "../ports.js";
 import { createBigQueryPort } from "./bigquery.js";
 
-export type { BigQueryPort, DryRunAnswer, JobStatus, Page, QueryJobRequest, ResultPage, RunRequest } from "../ports.js";
-export { BIGQUERY_API, GOOGLE_AUTHORIZE, GOOGLE_HOSTS, GOOGLE_TOKEN_INFO_URL, GOOGLE_TOKEN_URL } from "./endpoints.js";
-
 /** What a provider needs: the parsed options, the auth port, and the runtime's fetch. */
 export interface ProviderRequest {
   readonly options: Options;

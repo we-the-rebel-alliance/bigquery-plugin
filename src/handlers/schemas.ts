@@ -94,7 +94,7 @@ export const QUERY_OUTPUT: JsonSchema = {
 };
 
 /** A commit's answer: the job, its cost, and what the change did. */
-export const COMMIT_OUTPUT: JsonSchema = {
+const COMMIT_OUTPUT: JsonSchema = {
   type: "object",
   properties: {
     state: { type: "string", enum: ["done", "running"] },

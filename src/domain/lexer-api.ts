@@ -49,12 +49,8 @@ export interface Findings {
   readonly externalEffects: readonly string[]
   /** `#legacySQL` or `#standardSQL` hints. */
   readonly dialectHint?: "legacy" | "standard"
-  /** Column names the text names, compared case-insensitively, backquoted or not (`t.`SSN`` matches `ssn`). */
-  readonly columnNames: ReadonlySet<string>
   /** `*` or `t.*` anywhere. */
   readonly usesStar: boolean
-  /** A table alias used as a value: `SELECT t`, `TO_JSON(t)`, `ARRAY_AGG(t)`, `(SELECT AS STRUCT t.*)`. */
-  readonly aliasAsValue: boolean
 }
 
 export interface Lexer {

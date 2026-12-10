@@ -363,22 +363,11 @@ export function findings(tokens: readonly Token[]): Findings {
 
   if (effects.length > 0) raise("write")
 
-  // ── the names a text uses, for the hints ────────────────────────────
-  const columnNames = new Set<string>()
-  for (const token of all) {
-    if (token.kind === "keyword" || token.kind === "identifier") columnNames.add(token.value.toUpperCase())
-    if (token.kind === "quoted") for (const part of token.parts ?? []) columnNames.add(part.toUpperCase())
-  }
-
   return {
     ...(raised.length > 0 ? { raisesTo: raised.reduce<Kind>((highest, kind) => stricter(highest, kind), "read") } : {}),
     externalEffects: [...new Set(effects)],
     ...(dialectHint ? { dialectHint } : {}),
-    columnNames,
     usesStar: usesStar(all),
-    // Not computed. The policy-tag rule is decided from the tables BigQuery's dry run names (src/guards/policy.ts), not
-    // from aliases in the text, and nothing reads this field; contract request 8 removes it from Day 0's Findings.
-    aliasAsValue: false,
   }
 }
 

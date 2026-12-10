@@ -15,14 +15,14 @@ import { sourceError } from "./errors.js"
 import type { SourceDeps } from "./events.js"
 
 /** The registry's `table` shape: at most this many columns and rows (plugin-contract's output.table). */
-export const MAX_COLUMNS = 8
-export const MAX_ROWS = 100
+const MAX_COLUMNS = 8
+const MAX_ROWS = 100
 /** At most this many bytes billed by one read unless the host lowers it: the design's 1 GiB default (design §10, M9). */
 export const DEFAULT_MAX_BYTES = 2 ** 30
 /** The room the answer's envelope, `asOf` and `cost` need beside the rows; 8 KiB is far more than they take. */
 const ENVELOPE_BYTES = 8 * 1024
 /** What a source declares as `maxBytes`: a table of 8×100 cells of 200 characters fits, and the contract checks the rest. */
-export const SOURCE_MAX_BYTES = 256 * 1024
+const SOURCE_MAX_BYTES = 256 * 1024
 /**
  * The seconds one source read waits for its job before answering `UNAVAILABLE`. A host that calls a source allows about
  * 30 seconds, and the read has already spent some of it on the dry run and the expansion, so 23 leaves room to answer.
@@ -34,7 +34,7 @@ const LABEL = 40
 const CELL = 200
 
 /** The registry's `table` output: keys `c1`…, labels the query's names, typed cells. */
-export interface TableData {
+interface TableData {
   readonly columns: readonly { readonly key: string; readonly label: string }[]
   readonly rows: readonly Record<string, string | number | boolean | null>[]
 }
@@ -63,7 +63,7 @@ export function cell(value: unknown): string | number | boolean | null {
 }
 
 /** What a source read says it was, in its refusals: a saved query's name, or the app's own SQL. */
-export type SourceLabel = string
+type SourceLabel = string
 
 /**
  * One statement through the read path, as the registry's table. `label` names the read in a refusal: a saved query's

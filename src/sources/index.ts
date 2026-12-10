@@ -5,10 +5,7 @@
  * call them the same way.
  */
 
-export { bindingOf } from "./cursor.js";
-export { sourceError } from "./errors.js";
-export { eventsPage, LIST_CALLS, LOOKBACK_MS, MAX_DARK, MAX_PAGE_BYTES, RETENTION_MS, SETTLE_MS, type SourceDeps, UNFINISHED_CALLS } from "./events.js";
+export { eventsPage, type SourceDeps } from "./events.js";
 export { probeSource } from "./probe.js";
 export { queryRead } from "./query.js";
-export { type SavedListAnswer, savedList, savedRead } from "./saved.js";
-export { DEFAULT_MAX_BYTES, type SnapshotAnswer, type TableData } from "./table.js";
+export { savedList, savedRead } from "./saved.js";
