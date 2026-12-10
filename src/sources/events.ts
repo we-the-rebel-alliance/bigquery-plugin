@@ -71,21 +71,21 @@ const HOUR = 60 * MINUTE
 const DAY = 24 * HOUR
 
 /** The margin between Google's now and a read's cutoff: a job is listed DONE within it of its end. */
-export const SETTLE_MS = 2 * MINUTE
+const SETTLE_MS = 2 * MINUTE
 /** How long after its creation a still-running job is tracked: past a query's 18 h with retries. */
-export const LOOKBACK_MS = 24 * HOUR
+const LOOKBACK_MS = 24 * HOUR
 /** Six months of job history (jobs.list: "available for a six month period after creation"), counted short. */
-export const RETENTION_MS = 180 * DAY
+const RETENTION_MS = 180 * DAY
 /** At most this many (project, location) pairs are held for an outage at once; more fails the read (`UNAVAILABLE`). */
-export const MAX_DARK = 4
+const MAX_DARK = 4
 /** At most this many walk calls per `events_list` call. */
-export const LIST_CALLS = 20
+const LIST_CALLS = 20
 /** At most this many calls list one project's queued or running jobs when a read starts. */
-export const UNFINISHED_CALLS = 10
+const UNFINISHED_CALLS = 10
 /** A `jobs.list` page. A full-projection job resource carries its configuration and statistics; 100 keeps it small. */
-export const JOBS_PER_CALL = 100
+const JOBS_PER_CALL = 100
 /** The source's declared `maxBytes`, passed to `fitPage`, so a page keeps the size the descriptor promises. */
-export const MAX_PAGE_BYTES = 262_144
+const MAX_PAGE_BYTES = 262_144
 
 /** What a source read needs: the ports, the options, the account the register resolved and the call's signal. */
 export interface SourceDeps {

@@ -37,7 +37,7 @@ export interface PlannedStatement {
 }
 
 /** One statement of a planned script, as the plan recorded it (the commit re-checks each one). */
-export interface PlannedScriptStatement {
+interface PlannedScriptStatement {
   readonly text: string;
   readonly firstLine: string;
   readonly type: string;

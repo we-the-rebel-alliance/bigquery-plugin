@@ -28,8 +28,8 @@ export default {
       // event.external_id is the job; event.title says its type and what it billed.
       await report(event)
     }
-    // A failed read holds the cursor back: replay the same window next time.
-    if ((page.failed ?? []).length === 0) await saveState({ cursor: page.cursor })
+    // A page cut short answers more: true, and the same cursor reads on next time.
+    await saveState({ cursor: page.cursor })
     return { read: page.events.length, more: page.more }
   },
 }
@@ -38,10 +38,9 @@ export default {
 The recipe's rules:
 
 - **Keep the cursor in state**, never in a file of the plugin's: `read` stores nothing.
-- **Do not advance past `failed[]`**: an entry there means a job could not be read this time.
 - **`refused[]` is final**: a job whose title held a credential is never delivered, and the cursor may advance past it.
-- **`gap` is a resync, not data**: render it; do not invent the missing jobs. A six-month-old cursor is `CURSOR_EXPIRED`
-  or a `gap` with reason `expired`.
+- **`gap` is a resync, not data**: render it; do not invent the missing jobs. A six-month-old cursor answers a `gap`
+  with reason `expired`.
 - **The bus is optional**: a `rpc.bigquery.changed` event says a source moved; it carries no content, so re-read
   `bigquery.jobs` through RPC.
 

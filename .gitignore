@@ -1,9 +1,6 @@
 node_modules/
 *.tgz
 .DS_Store
-bigquery-plugin-*.tgz
-reports/
-coverage/
 .bigquery/
 release/
 site/

@@ -5,7 +5,7 @@
 import * as z from "zod";
 import { BigQueryError } from "./domain/errors.js";
 import { headlessLevelProblem, LEVELS } from "./domain/levels.js";
-import { DATASET_ID, LOCATION, PROJECT_ID } from "./domain/reference.js";
+import { LOCATION, PROJECT_ID } from "./domain/reference.js";
 
 const UNITS: Readonly<Record<string, number>> = { B: 1, KB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12, KiB: 2 ** 10, MiB: 2 ** 20, GiB: 2 ** 30, TiB: 2 ** 40 };
 
@@ -131,9 +131,6 @@ export type Options = z.output<typeof OptionsSchema>;
 export function accountsOf(options: Pick<Options, "accounts">): Readonly<Record<string, AccountOptions>> {
   return options.accounts && Object.keys(options.accounts).length > 0 ? options.accounts : { default: { mode: "interactive" } };
 }
-
-/** The dataset id pattern, re-exported for the fence. */
-export { DATASET_ID };
 
 const EXAMPLE = `"plugins": [{ "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.4", "options": { "access": "ask-changes" } }]`;
 

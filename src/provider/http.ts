@@ -156,12 +156,9 @@ const JOB_DETAIL: Readonly<Record<FailureCode, (job: string) => string>> = {
 }
 
 /** An HTTP failure as the plugin's error: the code and a text from validated identifiers, Google's words in `googleError`. */
-export function httpFailure(status: number, body: unknown, retryAfterSec: number | undefined, task: string): BigQueryError {
+export function httpFailure(status: number, body: unknown, task: string): BigQueryError {
   const code = failureCode(status, googleErrorInfo(body).reason)
-  return new BigQueryError(code, FAILURE_DETAIL[code](task), undefined, {
-    ...(retryAfterSec !== undefined ? { retryAfterSec } : {}),
-    googleError: untrustedGoogleError(body),
-  })
+  return new BigQueryError(code, FAILURE_DETAIL[code](task), undefined, { googleError: untrustedGoogleError(body) })
 }
 
 /** A job failure's code: Google's reason, and `JOB_FAILED` for a reason this version does not know. */
@@ -296,7 +293,7 @@ export function createHttp(deps: HttpDeps): Http {
           attempt += 1
           continue
         }
-        if (response.status < 200 || response.status >= 300) throw httpFailure(response.status, json, retryAfterSec, request.task)
+        if (response.status < 200 || response.status >= 300) throw httpFailure(response.status, json, request.task)
         request.onHeaders?.(response.headers)
         return (request.expect ? request.expect(json) : json) as T
       }

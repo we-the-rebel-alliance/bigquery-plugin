@@ -31,12 +31,6 @@ export class TtlCache<V> {
   clear(): void {
     this.entries.clear()
   }
-
-  /** The number of live entries, for a test that the TTL is enforced. */
-  size(): number {
-    for (const [key, entry] of this.entries) if (this.now() >= entry.expiresAt) this.entries.delete(key)
-    return this.entries.size
-  }
 }
 
 export function cacheOf<V>(owner: object, name: string, ttlMs: number, now: () => number): TtlCache<V> {

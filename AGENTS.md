@@ -97,7 +97,8 @@ mkdocs.yml            the site's Material theme, plugins, extensions and nav
 - **Preview what the commit writes.** The planner puts everything the person must see into `output`, `changes`, `cost`
   and `trust`; private plan data is only what the preview cannot show (the SQL and the cap). The commit must not trust a
   value the person did not see.
-- **Do not use `call.access` or `Registration.events`:** they are removed in the upcoming freeze. Status needs neither.
+- **Use only the handler's `MethodCall`:** `src/handlers/status.ts` takes the resolved account, the session and its signal,
+  `call.bus` and `await call.unguardedAgents()`, and nothing else. Status needs no wider surface.
 
 ## Adding a capability
 

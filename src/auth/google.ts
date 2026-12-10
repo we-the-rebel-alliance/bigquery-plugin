@@ -71,7 +71,6 @@ export interface TokenFailure {
   readonly error: string
   readonly subtype?: string
   readonly description?: string
-  readonly retryAfterSec?: number
 }
 
 interface TokenRequest {
@@ -465,7 +464,7 @@ export function buildAuthorizeUrl(input: {
 /** Classifies Google's refusal from its code, never from its text (design §5.6). */
 export function classify(failure: TokenFailure, what: "exchange" | "refresh"): BigQueryError {
   if (failure.status === 429) {
-    return new BigQueryError("RATE_LIMITED", "Google's token endpoint rate-limited the sign-in", "Try again shortly.", failure.retryAfterSec !== undefined ? { retryAfterSec: failure.retryAfterSec } : {})
+    return new BigQueryError("RATE_LIMITED", "Google's token endpoint rate-limited the sign-in", "Try again shortly.")
   }
   if (failure.error === "invalid_response") {
     return new BigQueryError("AUTH_REQUIRED", "Google's token endpoint returned no access token", "Run /connect and choose BigQuery to sign in again.")
@@ -537,13 +536,11 @@ function failureOf(response: Response, parsed: Record<string, unknown> | undefin
   const error = parsed && typeof parsed["error"] === "string" && /^[A-Za-z0-9_.-]{1,80}$/.test(parsed["error"]) ? parsed["error"] : `http_${response.status}`
   const subtype = parsed && typeof parsed["error_subtype"] === "string" ? parsed["error_subtype"] : undefined
   const description = parsed && typeof parsed["error_description"] === "string" ? parsed["error_description"].slice(0, 500) : undefined
-  const retry = Number(response.headers.get("retry-after"))
   return {
     status: response.status,
     error,
     ...(subtype !== undefined ? { subtype } : {}),
     ...(description !== undefined ? { description } : {}),
-    ...(Number.isFinite(retry) && retry > 0 ? { retryAfterSec: Math.ceil(retry) } : {}),
   }
 }
 

@@ -10,8 +10,7 @@
  * - a stop aborts the request and cancels the job this call started, with `jobs.cancel` (…/jobs/cancel), which answers
  *   `{ kind, job }`;
  * - the reads the guards and listings need are `jobs.get`/`jobs.list`, `projects.list`, `datasets.list`,
- *   `tables.list`/`tables.get`, `tabledata.list`, `routines.list`/`routines.get`, `rowAccessPolicies.list` and
- *   `tables.testIamPermissions`.
+ *   `tables.list`/`tables.get`, `tabledata.list`, `routines.list`/`routines.get` and `rowAccessPolicies.list`.
  *
  * What the port will not do, whatever the caller asks: send a destination table, a write disposition, a session or a
  * connection property. The request body is built from the fields of `QueryJobRequest` alone, so the read path cannot
@@ -428,20 +427,6 @@ class BigQueryRuntime implements BigQueryPort {
     }
     // Still empty after the page bound: the list could not be read completely, so fail closed (a probe error is a plan).
     throw new BigQueryError("UNAVAILABLE", `Google's policy list for ${ident(ref.projectId)}.${ident(ref.datasetId)}.${ident(ref.tableId)} did not finish within ${POLICY_PAGES} pages`)
-  }
-
-  async testTablePermissions(account: string, ref: TableReference, permissions: readonly string[], signal: AbortSignal): Promise<readonly string[]> {
-    const body = await this.http.request<unknown>({
-      account,
-      method: "POST",
-      // The method is a colon, not a path segment (…/tables/testIamPermissions).
-      path: `${this.tablePath(ref)}:testIamPermissions`,
-      body: { permissions },
-      task: `the permissions on ${ident(ref.projectId)}.${ident(ref.datasetId)}.${ident(ref.tableId)}`,
-      signal,
-      idempotent: true,
-    })
-    return itemsOf(body, "permissions").filter((item): item is string => typeof item === "string")
   }
 
   // ── Paths ──────────────────────────────────────────────────────────────

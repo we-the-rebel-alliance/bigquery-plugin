@@ -228,7 +228,6 @@ export async function prepareRead(context: ReadContext, request: ReadRequest, mo
         "NEEDS_PLAN",
         "The query defines a temporary function, and what a temporary function's body reads cannot be checked before it runs",
         "Write the expression inline, or call a persistent function (its body is checked); otherwise show the user the preview after plan_query({ sql }), which needs a Read and write sign-in.",
-        { reason: "UNRESOLVED_REFERENCE" },
       )
     }
     if (expansion.limit !== undefined) {
@@ -236,7 +235,6 @@ export async function prepareRead(context: ReadContext, request: ReadRequest, mo
         "NEEDS_PLAN",
         `The query's references were not all checked: ${expansion.limit} (at most ${MAX_EXPANDED} views and routines, ${MAX_DEPTH} deep, are expanded for one read)`,
         "Show the user the preview after plan_query({ sql }), which needs a Read and write sign-in, or split the query so each part reads fewer objects.",
-        { reason: "UNRESOLVED_REFERENCE" },
       )
     }
     if (expansion.unresolved.length > 0) {
@@ -244,7 +242,6 @@ export async function prepareRead(context: ReadContext, request: ReadRequest, mo
         "NEEDS_PLAN",
         `The query references ${safeName(expansion.unresolved[0]!)}, which could not be resolved (a view or routine deeper than 3, a body BigQuery's dry run could not analyse, or a property graph)`,
         "Show the user the preview after plan_query({ sql }); a Read account needs a Read and write sign-in for this one, or rewrite the query to avoid that object.",
-        { reason: "UNRESOLVED_REFERENCE" },
       )
     }
     if (effects.length > 0) {
@@ -252,7 +249,6 @@ export async function prepareRead(context: ReadContext, request: ReadRequest, mo
         "NEEDS_PLAN",
         `The query has external effects: ${effects.join(", ")}`,
         "Show the user the preview after plan_query({ sql }); these bill or act outside the byte cap and need a Read and write account.",
-        { reason: "EXTERNAL_EFFECTS" },
       )
     }
   }
@@ -275,7 +271,6 @@ export async function prepareRead(context: ReadContext, request: ReadRequest, mo
       "NEEDS_PLAN",
       `The byte cap cannot bound this query: ${cap.whyNot ?? "an unknown condition"}`,
       "Plan it with plan_query({ sql }), show the person the preview, and with their go-ahead run run_query({ planId }).",
-      { reason: "CAP_NOT_ENFORCEABLE" },
     )
   }
 

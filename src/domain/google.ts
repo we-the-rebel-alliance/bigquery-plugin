@@ -1,7 +1,7 @@
 /**
  * The parts of BigQuery's REST API v2 the plugin reads, as types. Only fields the design uses are listed; every one is
  * in Google's reference (design §17: the Job, Table and Routine resources, jobs.insert, jobs.query,
- * jobs.getQueryResults, tabledata.list, rowAccessPolicies.list, tables.testIamPermissions). Values Google sends as
+ * jobs.getQueryResults, tabledata.list, rowAccessPolicies.list). Values Google sends as
  * int64 arrive as strings and stay strings here; the runtime converts them.
  *
  * The addresses themselves are in src/provider/endpoints.ts: the provider's URL is named once.

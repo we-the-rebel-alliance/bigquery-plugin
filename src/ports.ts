@@ -127,8 +127,6 @@ export interface BigQueryPort {
   getRoutine(account: string, ref: RoutineReference, signal: AbortSignal): Promise<RoutineInfo>
   /** rowAccessPolicies.list: definitive when it answers; a 403 for a Data Viewer. */
   listRowAccessPolicies(account: string, ref: TableReference, signal: AbortSignal): Promise<Page<{ readonly policyId: string }>>
-  /** tables.testIamPermissions: which of `permissions` the caller holds on the table. */
-  testTablePermissions(account: string, ref: TableReference, permissions: readonly string[], signal: AbortSignal): Promise<readonly string[]>
 }
 
 // ── Auth ─────────────────────────────────────────────────────────────────

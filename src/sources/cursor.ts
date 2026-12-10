@@ -82,7 +82,7 @@ export function encodeState(binding: Binding, state: CursorState): string {
   }
 }
 
-export type Decoded = { readonly ok: true; readonly state: CursorState } | { readonly ok: false; readonly what: string }
+type Decoded = { readonly ok: true; readonly state: CursorState } | { readonly ok: false; readonly what: string }
 
 const time = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value) && value >= 0
 
