@@ -18,6 +18,7 @@
 import { timingSafeEqual } from "node:crypto"
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http"
 import { signInPage } from "@we-the-rebel-alliance/plugin-contract/accounts"
+import { stripTraceHeaders } from "@we-the-rebel-alliance/plugin-contract/telemetry"
 import { BigQueryError } from "../domain/errors.js"
 import type { Level } from "../domain/levels.js"
 import { GOOGLE_AUTHORIZE, GOOGLE_TOKEN_INFO_URL, GOOGLE_TOKEN_URL } from "../provider/endpoints.js"
@@ -115,11 +116,13 @@ export async function requestToken(input: TokenRequest): Promise<TokenAnswer> {
     try {
       response = await input.fetch(TOKEN_ENDPOINT, {
         method: "POST",
-        headers: {
-          "content-type": "application/x-www-form-urlencoded",
-          accept: "application/json",
-          ...(proof ? { DPoP: proof } : {}),
-        },
+        headers: Object.fromEntries(
+          stripTraceHeaders({
+            "content-type": "application/x-www-form-urlencoded",
+            accept: "application/json",
+            ...(proof ? { DPoP: proof } : {}),
+          }).entries(),
+        ),
         body,
         redirect: "error",
         ...(input.signal ? { signal: input.signal } : {}),
@@ -258,7 +261,7 @@ export async function tokenInfo(input: { readonly token: string; readonly fetch:
     // shape is google-auth-library's `OAuth2Client.getTokenInfo` (the same endpoint and fields).
     response = await input.fetch(TOKENINFO_ENDPOINT, {
       method: "POST",
-      headers: { accept: "application/json", authorization: `Bearer ${input.token}` },
+      headers: Object.fromEntries(stripTraceHeaders({ accept: "application/json", authorization: `Bearer ${input.token}` }).entries()),
       redirect: "error",
       ...(input.signal ? { signal: input.signal } : {}),
     })

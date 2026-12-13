@@ -31,7 +31,10 @@ export default Plugin.define({
       const ports = createProvider({ options, auth, fetch: globalThis.fetch, stateDir });
       const handlers = createHandlers({ manifest, ports, options, version, hostVersion: context.app.version, accountProblems });
       const grant = grantWiring(context, packageFile.name);
-      const registration = await register(context, manifest, handlers, grant === undefined ? {} : { grant });
+      const registration = await register(context, manifest, handlers, {
+        ...(grant === undefined ? {} : { grant }),
+        telemetry: { version },
+      });
       disposers.push(() => registration.dispose());
       // The contract's register wires the doors, not the skills: a package's `skills/*/SKILL.md` is its own to register.
       const skills = await registerSkills(context);

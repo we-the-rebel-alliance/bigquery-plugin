@@ -7,7 +7,7 @@ import { harness, testCall } from "../support/harness.js";
 interface AccountEvent {
   readonly type: string;
   readonly source: string;
-  readonly data: Readonly<Record<string, { readonly value: unknown }>>;
+  readonly data: Readonly<Record<string, unknown>>;
 }
 
 /** The account events status wrote to the plugin's data directory, in order. */
@@ -29,11 +29,11 @@ describe("status", () => {
     await h.handlers.status!.run({}, testCall("default"));
 
     const written = accountEvents();
-    expect(written.map((event) => [event.type, event.data["account"]?.value])).toEqual([
-      ["account.signed_in.v1", "work"],
-      ["account.signed_in.v1", "personal"],
-      ["account.signed_out.v1", "work"],
+    expect(written.map((event) => [event.type, event.data["account"]])).toEqual([
+      ["account.signed_in@1", "work"],
+      ["account.signed_in@1", "personal"],
+      ["account.signed_out@1", "work"],
     ]);
-    expect(written.every((event) => event.source === `plugin://bigquery/${version}/local`)).toBe(true);
+    expect(written.every((event) => event.source === `plugin://bigquery/${version}`)).toBe(true);
   });
 });
