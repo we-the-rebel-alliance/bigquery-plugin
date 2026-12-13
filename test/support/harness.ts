@@ -79,6 +79,7 @@ export function testCall(account: string, options: { plan?: unknown; bus?: Bus; 
     bus: options.bus ?? testBus(),
     unguardedAgents: async () => ({ ok: true as const, agents: [] }),
     door: "tool" as const,
+    traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
     ...(options.plan === undefined ? {} : { plan: options.plan }),
   }
 }

@@ -17,6 +17,7 @@
  * with `trust: "untrusted"` and never into the error's own text, which is built from codes and validated identifiers
  * only (design §5.6).
  */
+import { stripTraceHeaders } from "@we-the-rebel-alliance/plugin-contract/telemetry"
 import { BigQueryError, type ErrorCode } from "../domain/errors.js"
 import type { AuthPort } from "../ports.js"
 import { BIGQUERY_API } from "./endpoints.js"
@@ -249,11 +250,13 @@ export function createHttp(deps: HttpDeps): Http {
           // undici is told too (the same signal), and its eventual rejection is swallowed if the race won.
           const sent = deps.fetch(url, {
             method: request.method,
-            headers: {
-              authorization: `Bearer ${token.token}`,
-              accept: "application/json",
-              ...(payload === undefined ? {} : { "content-type": "application/json" }),
-            },
+            headers: Object.fromEntries(
+              stripTraceHeaders({
+                authorization: `Bearer ${token.token}`,
+                accept: "application/json",
+                ...(payload === undefined ? {} : { "content-type": "application/json" }),
+              }).entries(),
+            ),
             ...(payload === undefined ? {} : { body: payload }),
             signal: deadline.signal,
             redirect: "error",
