@@ -17,14 +17,14 @@ npm run check
 | bundle | `npm run bundle` | `dist/index.js` builds from `src/` |
 | unit | `vitest run` | the unit tests and the real-host skill test |
 | docs | `plugin-kit docs --check` | the generated doc sections match `package.json` |
-| conformance | `plugin-kit check` | T0, T1 on OpenCode 2.4.5 and the first unsupported host, the bus, status, grants and the forbidden scan |
+| conformance | `plugin-kit check` | T0, T1 on OpenCode 2.5.1 and the first unsupported host, the bus, status, grants and the forbidden scan |
 | pack | `node scripts/pack.mjs` | the package holds what a tag install needs |
 
 `dist/index.js` is committed, so a tag install needs no build. When the source moves, run `npm run bundle` and commit
 the result; CI builds it again and fails on a diff.
 
 `npm test` runs the tests alone: `test/unit/` against a fake fetch, and `test/host/` against the built bundle in the
-real OpenCode 2.4.5 host. The host test loads `dist/`, so build it first.
+real OpenCode 2.5.1 host. The host test loads `dist/`, so build it first.
 
 ## The docs site
 
@@ -38,18 +38,19 @@ python3 -m venv .venv
 
 ## What CI runs
 
-`.github/workflows/ci.yml` calls the org's reusable plugin CI, pinned to the reviewed commit of
-`we-the-rebel-alliance/.github`:
+`.github/workflows/ci.yml` calls the org's reusable plugin CI at `@master` (`we-the-rebel-alliance/.github`):
 
 1. `plugin` runs `reusable-plugin-ci.yml` on `boxd-public`: `check` (lint, typecheck, the committed bundle, the tests,
    `plugin-kit check` and the generated-docs check), `docs` (`mkdocs build --strict`), `actionlint`, and `install` (the
-   pushed commit installed into a real OpenCode 2.4.5).
+   pushed commit installed into a real OpenCode 2.5.1).
 2. `pack` installs the dependencies and runs `npm run pack`, the one stage of `npm run check` the reusable does not run.
 3. `docs` builds the site locally with `mkdocs build --strict`, then proves the built site carries the OpenMono faces,
    the OpenMono code font and no font host, so the repository's own check sees a docs job in this workflow.
 4. `brand` runs `scripts/brand-guard.mjs --self-test` and then the guard, so a product name in a runtime file fails.
-5. `ci` needs `plugin`, `pack`, `docs` and `brand`, and passes only when all four passed. A called workflow reports its
-   checks as `plugin / check`, so `ci` is a job of this repository's own workflow: the name the branch rule requires.
+5. `repo-check` runs `reusable-repository-check.yml@master` (`kind: plugin`) on `boxd-public`.
+6. `ci` needs `plugin`, `pack`, `docs`, `brand` and `repo-check`, and passes only when all five passed. A called workflow
+   reports its checks as `plugin / check`, so `ci` is a job of this repository's own workflow: the name the branch rule
+   requires.
 
 The required check on `master` is `ci`, so a site that does not build blocks the merge.
 

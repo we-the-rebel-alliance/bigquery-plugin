@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.0.5 (2026-12-14)
+
+The OpenCode 2.5.1 baseline and Decision 0058: the host API, the contract, the reusable workflows and the repository
+standard move up together, and no method, schema, source or action changes.
+
+- **Contract:** pinned to `plugin-contract` v0.6.0, commit `b3af392c48abf670a85706b13230af0db119d63e`, with the
+  `telemetry: { version }` registration this plugin already passes.
+- **Host:** tested on OpenCode 2.5.1, inside the new `>=2.4.5 <2.6.0` range. The dev dependencies `@opencode/plugin` and
+  `@opencode/sdk` pin 2.5.1, and the host tests boot that release.
+- **CI:** the reusable plugin CI and repository check workflows of `we-the-rebel-alliance/.github` are called at
+  `master`, with `opencode-version: "2.5.1"` in the install smoke test. A new `repo-check` job runs the organisation's
+  repository standards checker and joins the required `ci` aggregate. The reusable plugin release stays pinned at
+  commit `df619fa03ec7fcd69cf0c415170edc204c6418b9`.
+- **Repository:** the licence names `we-the-rebel-alliance`, the README carries the managed banner, and `AGENTS.md`
+  stays inside its 120-line budget with no dated host literal.
+
 ## 0.0.4 (2026-12-08)
 
 The OpenCode 2.4.5 baseline: the host API, the contract and the reusable workflows move up together, and no method,

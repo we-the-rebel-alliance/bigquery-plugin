@@ -1,9 +1,40 @@
 # BigQuery plugin
 
+<!-- header:start -->
+<!-- header:meta {"title":"BigQuery","tagline_1":"BigQuery in OpenCode.","tagline_2":"Capped reads, dry runs and plan-then-commit.","strip":"plugin-contract \u00b7 REST \u00b7 OpenMono docs","licence":"MIT","lang":"TypeScript","has_release":true} -->
+
+<div align="center">
+
 [![ci](https://github.com/we-the-rebel-alliance/bigquery-plugin/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/we-the-rebel-alliance/bigquery-plugin/actions/workflows/ci.yml)
-[![docs](https://img.shields.io/badge/docs-mkdocs%20material-blue.svg?logo=materialformkdocs&logoColor=white)](https://we-the-rebel-alliance.github.io/bigquery-plugin/)
-[![release](https://img.shields.io/github/v/release/we-the-rebel-alliance/bigquery-plugin?logo=github)](https://github.com/we-the-rebel-alliance/bigquery-plugin/releases/latest)
-[![licence: MIT](https://img.shields.io/badge/licence-MIT-yellow.svg)](LICENSE)
+[![docs](https://img.shields.io/badge/docs-mkdocs%20material-blue.svg)](https://we-the-rebel-alliance.github.io/bigquery-plugin/)
+[![release](https://img.shields.io/github/v/release/we-the-rebel-alliance/bigquery-plugin?include_prereleases&label=release&logo=github)](https://github.com/we-the-rebel-alliance/bigquery-plugin/releases)
+[![licence](https://img.shields.io/badge/licence-MIT-yellow.svg)](LICENSE)
+[![runtime](https://img.shields.io/badge/runtime-TypeScript-orange.svg)](#development)
+
+</div>
+
+```text
+ ____  _        ___
+| __ )(_) __ _ / _ \ _   _  ___ _ __ _   _
+|  _ \| |/ _` | | | | | | |/ _ \ '__| | | |
+| |_) | | (_| | |_| | |_| |  __/ |  | |_| |
+|____/|_|\__, |\__\_\\__,_|\___|_|   \__, |
+         |___/                       |___/
+
+   BigQuery in OpenCode.
+   Capped reads, dry runs and plan-then-commit.
+```
+
+<div align="center">
+
+**BigQuery in OpenCode. Capped reads, dry runs and plan-then-commit.**
+plugin-contract · REST · OpenMono docs
+
+[Docs](https://we-the-rebel-alliance.github.io/bigquery-plugin/) · [Quickstart](#30-second-start) · [Contract](docs/reference/contract.md) · [Development](#development) · [Security](https://github.com/we-the-rebel-alliance/bigquery-plugin/security/policy)
+
+</div>
+
+<!-- header:end -->
 
 BigQuery's REST API as OpenCode tools, for anyone who asks an agent a question of their warehouse and must know what it
 costs before it runs: projects, datasets, tables and routines; a table's schema and a sample; `INFORMATION_SCHEMA`
@@ -32,8 +63,8 @@ side by side.
   repository is BigQuery's methods for OpenCode alone.
 - **Publishes:** a GitHub Release for each `v<version>` tag with the packed plugin tarball (manifest capabilities
   version 1, on plugin-contract v0), its conformance report (plugin-contract v0) and `SHA256SUMS`; nothing to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.5.0, pinned in `package-lock.json` at commit
-  `998140ecede77730e394dbde4dbdbc5fdb253557`; OpenCode's `@opencode/plugin` 2.4.5 host API; and Google's BigQuery
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.6.0, pinned in `package-lock.json` at commit
+  `b3af392c48abf670a85706b13230af0db119d63e`; OpenCode's `@opencode/plugin` 2.5.1 host API; and Google's BigQuery
   REST API v2 with OAuth 2.0, which carry no version pin.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode from the release tag; `deploy` does not run it,
   and no hosted fleet pins it.
@@ -56,11 +87,11 @@ side by side.
 ## 30-second start
 
 ```sh
-# 1. Install (OpenCode >=2.4.1 <2.5.0)
-opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.4
+# 1. Install (OpenCode >=2.4.5 <2.6.0)
+opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.5
 
 # 2. Name the billing project in opencode.json
-#    { "plugins": [ { "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.4",
+#    { "plugins": [ { "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.5",
 #                     "options": { "accounts": { "default": { "billingProject": "my-project-1234" } } } } ] }
 
 # 3. Start OpenCode, sign in, then ask
@@ -105,7 +136,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full loop, and [AGENTS.md](AGENTS
 The owner cuts a release on `master` with `npx plugin-kit release <version>`, which tags `v<version>`. The tag runs
 `.github/workflows/release.yml`: it checks that the tag is on `master` and is `v` followed by the version in
 `package.json`, and publishes a GitHub Release with the packed tarball, the conformance report and `SHA256SUMS`.
-Releases are not published to npm; a consumer pins the tag, as `github:we-the-rebel-alliance/bigquery-plugin#v0.0.4`
+Releases are not published to npm; a consumer pins the tag, as `github:we-the-rebel-alliance/bigquery-plugin#v0.0.5`
 does.
 
 ## Licence
@@ -203,7 +234,7 @@ a reason is redacted and cut to one line.
 | `SCHEMA_VIOLATION` | an answer does not keep the contract's shape |
 | `PERMISSION_DENIED` | the person's grant does not cover the call, or the person declined the change |
 | `PLAN_INVALID` | the plan is missing, or belongs to another method |
-| `PLAN_USED` | the plan was already used by an earlier commit |
+| `PLAN_USED` | the plan is already in flight or failed after starting |
 | `GRANT_INVALID` | the action grant did not verify, or was already spent |
 | `HOST_UNTESTED` | OpenCode is outside the plugin's tested range |
 | `OPTIONS_INVALID` | the plugin's options do not match their schema |
