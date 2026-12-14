@@ -32,8 +32,8 @@ with Google OAuth (`accounts.via: "integration"`). There is no MCP server and no
 | `npx plugin-kit docs` | regenerates the generated doc sections from the manifest |
 | `RECORD_CONFORMANCE=1 npx vitest run test/unit/conformance.test.ts` then `npx plugin-kit record --account <alias>` | rewrites and redacts `fixtures/conformance.json`; a normal test reads it |
 
-The host release is the manifest's `capabilities.plugin.host`: `>=2.4.5 <2.6.0`, tested on `2.5.1`. Read it there, never
-from a dated literal in prose.
+The host release and tested matrix live in `package.json` under `capabilities.plugin.host`. Read them there, never from
+a dated literal in prose.
 
 ## Layout
 
@@ -77,8 +77,8 @@ docs/                 the MkDocs site: getting started, guides, reference and de
 7. **No secrets anywhere:** code, fixtures, docs, logs or status. A profile names an environment variable, never a token.
 8. **Greenfield:** no compatibility code, legacy paths, deprecated aliases, dead code or app-specific code.
 9. **Order of work:** manifest, handler, unit tests, `npx plugin-kit docs`, `npm run check`, then the docs page.
-10. **One provider endpoint**, named once in `src/provider/endpoints.ts`, and the public `@opencode/plugin` 2.5.1 API
-    only; the kit's forbidden list is final.
+10. **One provider endpoint**, named once in `src/provider/endpoints.ts`, and the public `@opencode/plugin` API pinned
+    in `package.json` only; the kit's forbidden list is final.
 
 ## Contract wiring
 

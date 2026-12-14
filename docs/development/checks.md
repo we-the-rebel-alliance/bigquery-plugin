@@ -38,8 +38,7 @@ python3 -m venv .venv
 
 ## What CI runs
 
-`.github/workflows/ci.yml` calls the org's reusable plugin CI, pinned to the reviewed commit of
-`we-the-rebel-alliance/.github`:
+`.github/workflows/ci.yml` calls the org's reusable plugin CI at `@master` (`we-the-rebel-alliance/.github`):
 
 1. `plugin` runs `reusable-plugin-ci.yml` on `boxd-public`: `check` (lint, typecheck, the committed bundle, the tests,
    `plugin-kit check` and the generated-docs check), `docs` (`mkdocs build --strict`), `actionlint`, and `install` (the
@@ -48,8 +47,10 @@ python3 -m venv .venv
 3. `docs` builds the site locally with `mkdocs build --strict`, then proves the built site carries the OpenMono faces,
    the OpenMono code font and no font host, so the repository's own check sees a docs job in this workflow.
 4. `brand` runs `scripts/brand-guard.mjs --self-test` and then the guard, so a product name in a runtime file fails.
-5. `ci` needs `plugin`, `pack`, `docs` and `brand`, and passes only when all four passed. A called workflow reports its
-   checks as `plugin / check`, so `ci` is a job of this repository's own workflow: the name the branch rule requires.
+5. `repo-check` runs `reusable-repository-check.yml@master` (`kind: plugin`) on `boxd-public`.
+6. `ci` needs `plugin`, `pack`, `docs`, `brand` and `repo-check`, and passes only when all five passed. A called workflow
+   reports its checks as `plugin / check`, so `ci` is a job of this repository's own workflow: the name the branch rule
+   requires.
 
 The required check on `master` is `ci`, so a site that does not build blocks the merge.
 
