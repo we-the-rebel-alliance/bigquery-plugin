@@ -6,7 +6,7 @@ codes and from validated identifiers, never from Google's text.
 ## The tools are missing
 
 The plugin refused the host (`HOST_UNTESTED`) or did not load. Run `npx plugin-kit check` in a checkout of the
-repository and read `status`. A supported OpenCode is `>=2.4.1 <2.5.0`; outside that range the plugin refuses to start
+repository and read `status`. A supported OpenCode is `>=2.4.5 <2.6.0`; outside that range the plugin refuses to start
 unless `allowUntestedHost` is true.
 
 ## The account is not signed in

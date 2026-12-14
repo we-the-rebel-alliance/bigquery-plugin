@@ -46,8 +46,8 @@ const CI = ".github/workflows/ci.yml";
 const DOCS = ".github/workflows/docs.yml";
 const RELEASE = ".github/workflows/release.yml";
 const REUSABLE = "we-the-rebel-alliance/.github/.github/workflows";
-// The commit of we-the-rebel-alliance/.github that was reviewed; every caller pins it.
-const PIN = "9845d9676dc7424f09171cec82ebefa97e77b88a";
+// The release workflow's commit of we-the-rebel-alliance/.github; the CI-class workflows are called at master.
+const RELEASE_PIN = "df619fa03ec7fcd69cf0c415170edc204c6418b9";
 
 /** The `run` scripts of a workflow's steps, in order across its jobs. */
 function stepScripts(path: string): string[] {
@@ -127,12 +127,25 @@ describe("repository style", () => {
     expect(ci).toContain("\n  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}\n");
     const jobs = workflow(CI).jobs ?? {};
     expect(jobs.plugin?.uses, "ci.yml does not call the reusable plugin CI").toBe(
-      `${REUSABLE}/reusable-plugin-ci.yml@${PIN}`,
+      `${REUSABLE}/reusable-plugin-ci.yml@master`,
     );
-    expect(jobs.plugin?.with).toEqual({ runner: "boxd-public", install: true });
+    expect(jobs.plugin?.with).toEqual({ runner: "boxd-public", install: true, "opencode-version": "2.5.1" });
     expect(jobs.pack?.steps?.map((step) => step.run), "ci.yml does not keep the pack stage").toContain("npm run pack");
+    expect(jobs["repo-check"]?.uses, "ci.yml does not call the organisation repository check").toBe(
+      `${REUSABLE}/reusable-repository-check.yml@master`,
+    );
+    expect(jobs["repo-check"]?.with, "the repository check names another runner or kind").toEqual({
+      runner: "boxd-public",
+      kind: "plugin",
+    });
     expect(jobs.ci?.if, "the required ci job must run after a failed job too").toBe("always()");
-    expect(jobs.ci?.needs, "the required ci job does not need every job").toEqual(["plugin", "pack", "docs", "brand"]);
+    expect(jobs.ci?.needs, "the required ci job does not need every job").toEqual([
+      "plugin",
+      "pack",
+      "docs",
+      "brand",
+      "repo-check",
+    ]);
     expect(jobs.docs?.steps?.map((step) => step.run), "ci.yml has no local docs build").toContain(
       'mkdocs build --strict --site-dir "$RUNNER_TEMP/site"',
     );
@@ -194,7 +207,7 @@ describe("repository style", () => {
     const jobs = workflow(RELEASE).jobs ?? {};
     const job = jobs.release;
     expect(job?.uses, "release.yml does not call the reusable plugin release").toBe(
-      `${REUSABLE}/reusable-plugin-release.yml@${PIN}`,
+      `${REUSABLE}/reusable-plugin-release.yml@${RELEASE_PIN}`,
     );
     expect(job?.permissions, "the calling job cannot create the Release").toEqual({ contents: "write" });
     expect(job?.with?.runner).toBe("boxd-public");
@@ -218,10 +231,10 @@ describe("repository style", () => {
     expect(existsSync(new URL(".github/CODEOWNERS", REPO)), "CODEOWNERS is missing").toBe(true);
   });
 
-  test("the package is private, version 0.0.4, and its description is in house style", () => {
+  test("the package is private, version 0.0.5, and its description is in house style", () => {
     const pkg = JSON.parse(read("package.json")) as { private?: boolean; description?: string; version?: string };
     expect(pkg.private, "package.json is not private").toBe(true);
-    expect(pkg.version, "the package is not 0.0.4").toBe("0.0.4");
+    expect(pkg.version, "the package is not 0.0.5").toBe("0.0.5");
     const description = pkg.description ?? "";
     expect(description, "the description is empty").not.toBe("");
     expect(description.length, "the description is longer than 120 characters").toBeLessThanOrEqual(120);
@@ -291,10 +304,10 @@ describe("repository style", () => {
     expect(read("mkdocs.yml"), "mkdocs.yml names a font host").not.toMatch(fontHost);
   });
 
-  test("the contract pin, lockfile, installed package and notice name v0.5.0 at its commit over https", () => {
-    const tag = "v0.5.0";
-    const version = "0.5.0";
-    const commit = "998140ecede77730e394dbde4dbdbc5fdb253557";
+  test("the contract pin, lockfile, installed package and notice name v0.6.0 at its commit over https", () => {
+    const tag = "v0.6.0";
+    const version = "0.6.0";
+    const commit = "b3af392c48abf670a85706b13230af0db119d63e";
     const name = "@we-the-rebel-alliance/plugin-contract";
     const url = "git+https://github.com/we-the-rebel-alliance/plugin-contract.git";
     const pkg = JSON.parse(read("package.json")) as { devDependencies?: Record<string, string> };
@@ -307,7 +320,7 @@ describe("repository style", () => {
     expect(entry?.version, "the lockfile names another contract version").toBe(version);
     expect(entry?.resolved, "the lockfile records another contract commit or URL").toBe(`${url}#${commit}`);
     const installed = JSON.parse(read(`node_modules/${name}/package.json`)) as { version?: string };
-    expect(installed.version, "the installed contract is not 0.5.0").toBe(version);
+    expect(installed.version, "the installed contract is not 0.6.0").toBe(version);
     expect(read("NOTICE"), "NOTICE does not name the installed contract").toContain(`## ${name} ${version} (MIT)`);
     for (const path of ["README.md", "docs/reference/contract.md"]) {
       const text = read(path);

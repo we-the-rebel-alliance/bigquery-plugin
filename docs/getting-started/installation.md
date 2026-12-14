@@ -1,15 +1,15 @@
 # Installation
 
-The plugin needs OpenCode `>=2.4.1 <2.5.0`. It has no runtime dependencies: `dist/index.js` is one self-contained
+The plugin needs OpenCode `>=2.4.5 <2.6.0`. It has no runtime dependencies: `dist/index.js` is one self-contained
 bundle, and there is no `bq` binary to install.
 
 ## Install the plugin
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.4
+opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.5
 ```
 
-A release is a tag, so `#v0.0.4` pins the version; see [Releases](https://github.com/we-the-rebel-alliance/bigquery-plugin/releases)
+A release is a tag, so `#v0.0.5` pins the version; see [Releases](https://github.com/we-the-rebel-alliance/bigquery-plugin/releases)
 for the current tag.
 
 ## Sign in
@@ -23,7 +23,7 @@ for the current tag.
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.4",
+      "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.5",
       "options": { "accounts": { "default": { "billingProject": "my-project-1234" } } }
     }
   ]

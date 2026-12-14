@@ -1,8 +1,9 @@
 name: CI
 
-# The org's reusable plugin CI owns the code gate, the docs build, actionlint and the install smoke test, pinned to the
-# commit reviewed in we-the-rebel-alliance/.github: lint, typecheck, the committed dist/, the tests, plugin-kit's
-# conformance and generated-docs checks.
+# The org's reusable plugin CI owns the code gate, the docs build, actionlint and the install smoke test, called at
+# `master` so a standards fix inherits cleanly: lint, typecheck, the committed dist/, the tests, plugin-kit's
+# conformance and generated-docs checks. `repo-check` runs the organisation's repository standards checker at `master`
+# too.
 #
 # A called workflow reports its checks as `<caller> / <callee>`, and the branch rule requires a check named exactly
 # `ci`. So the calling job is `plugin`, and `ci` is a job of this workflow that needs it. `pack` keeps the one stage of
@@ -35,10 +36,11 @@ concurrency:
 jobs:
   plugin:
     name: plugin
-    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@9845d9676dc7424f09171cec82ebefa97e77b88a
+    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-plugin-ci.yml@master
     with:
       runner: boxd-public
       install: true
+      opencode-version: "2.5.1"
 
   # `node scripts/pack.mjs`: the tarball holds the built entry, the skills, the assets and the licence, and nothing
   # else, with no runtime dependency and no lifecycle script. The reusable `check` does not run it.
@@ -101,11 +103,20 @@ jobs:
       - run: node scripts/brand-guard.mjs --self-test
       - run: node scripts/brand-guard.mjs
 
+  # The organisation's repository standards: README section order, the managed FIGlet header, the AGENTS.md baseline,
+  # CODEOWNERS, the MkDocs OpenMono pins, the workflow pins and runner labels, house style and brand neutrality.
+  repo-check:
+    name: repo-check
+    uses: we-the-rebel-alliance/.github/.github/workflows/reusable-repository-check.yml@master
+    with:
+      runner: boxd-public
+      kind: plugin
+
   # The one check the branch rule requires (`ci`): it passes only when every job above passed.
   ci:
     name: ci
     if: always()
-    needs: [plugin, pack, docs, brand]
+    needs: [plugin, pack, docs, brand, repo-check]
     runs-on: boxd-public
     timeout-minutes: 5
     steps:
