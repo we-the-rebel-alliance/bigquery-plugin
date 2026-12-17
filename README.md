@@ -63,8 +63,8 @@ side by side.
   repository is BigQuery's methods for OpenCode alone.
 - **Publishes:** a GitHub Release for each `v<version>` tag with the packed plugin tarball (manifest capabilities
   version 1, on plugin-contract v0), its conformance report (plugin-contract v0) and `SHA256SUMS`; nothing to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.6.0, pinned in `package-lock.json` at commit
-  `b3af392c48abf670a85706b13230af0db119d63e`; OpenCode's `@opencode/plugin` 2.5.1 host API; and Google's BigQuery
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.8.0, pinned in `package-lock.json` at commit
+  `97fdf34a7deb0aebacf364b94174312a9ed41eff`; OpenCode's `@opencode/plugin` 2.5.1 host API; and Google's BigQuery
   REST API v2 with OAuth 2.0, which carry no version pin.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode from the release tag; `deploy` does not run it,
   and no hosted fleet pins it.
@@ -155,6 +155,7 @@ The plugin's declared surface, generated from the manifest.
 | Method | Class | Accounts | Operations |
 |---|---|---|---|
 | `status` | read | none | none |
+| `accounts_list` | read | none | none |
 | `probe` | read | optional | none |
 | `list` | read | optional | `bigquery.projects.list`, `bigquery.datasets.list`, `bigquery.tables.list`, `bigquery.routines.list`, `bigquery.tables.get` |
 | `table` | read | optional | `bigquery.tables.get`, `bigquery.tabledata.list`, `bigquery.rowAccessPolicies.list`, `bigquery.jobs.query` |
@@ -174,16 +175,18 @@ The plugin's declared surface, generated from the manifest.
 | `plan_delete` | read | optional | `bigquery.jobs.insert` |
 | `plan_admin` | read | optional | `bigquery.jobs.insert` |
 | `plan_query` | read | optional | `bigquery.jobs.insert` |
-| `run_query` | read | none | `bigquery.jobs.insert`, `bigquery.jobs.getQueryResults`, `bigquery.jobs.get`, `bigquery.jobs.cancel` |
-| `write` | write | none | `bigquery.jobs.insert` |
-| `export` | export | none | `bigquery.jobs.insert` |
-| `share` | share | none | `bigquery.jobs.insert` |
-| `delete` | delete | none | `bigquery.jobs.insert` |
-| `admin` | admin | none | `bigquery.jobs.insert` |
+| `run_query` | read | optional | `bigquery.jobs.insert`, `bigquery.jobs.getQueryResults`, `bigquery.jobs.get`, `bigquery.jobs.cancel` |
+| `write` | write | optional | `bigquery.jobs.insert` |
+| `export` | export | optional | `bigquery.jobs.insert` |
+| `share` | share | optional | `bigquery.jobs.insert` |
+| `delete` | delete | optional | `bigquery.jobs.insert` |
+| `admin` | admin | optional | `bigquery.jobs.insert` |
 | `plan_cancel` | read | optional | `bigquery.jobs.get` |
 | `plan_save` | read | optional | `bigquery.jobs.get`, `bigquery.jobs.getQueryResults` |
-| `cancel` | write | none | `bigquery.jobs.cancel`, `bigquery.jobs.get` |
-| `save` | export | none | `bigquery.jobs.getQueryResults`, `bigquery.jobs.get` |
+| `plan_revoke` | read | optional | none |
+| `cancel` | write | optional | `bigquery.jobs.cancel`, `bigquery.jobs.get` |
+| `save` | export | optional | `bigquery.jobs.getQueryResults`, `bigquery.jobs.get` |
+| `revoke` | write | optional | none |
 
 ### Sources
 
@@ -204,6 +207,7 @@ The plugin's declared surface, generated from the manifest.
 | `bigquery.admin` | irreversible | `plan_admin` | `admin` |
 | `bigquery.cancel` | irreversible | `plan_cancel` | `cancel` |
 | `bigquery.save` | local | `plan_save` | `save` |
+| `bigquery.revoke` | local | `plan_revoke` | `revoke` |
 
 ### Bus events
 

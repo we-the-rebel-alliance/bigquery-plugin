@@ -414,6 +414,10 @@
         "class": "read",
         "accounts": "none"
       },
+      "accounts_list": {
+        "class": "read",
+        "accounts": "none"
+      },
       "probe": {
         "class": "read",
         "accounts": "optional"
@@ -582,6 +586,7 @@
       },
       "run_query": {
         "class": "read",
+        "accounts": "optional",
         "commits": "plan_query",
         "effect": "ask",
         "operations": [
@@ -593,6 +598,7 @@
       },
       "write": {
         "class": "write",
+        "accounts": "optional",
         "commits": "plan_write",
         "operations": [
           "bigquery.jobs.insert"
@@ -600,6 +606,7 @@
       },
       "export": {
         "class": "export",
+        "accounts": "optional",
         "commits": "plan_export",
         "operations": [
           "bigquery.jobs.insert"
@@ -607,6 +614,7 @@
       },
       "share": {
         "class": "share",
+        "accounts": "optional",
         "commits": "plan_share",
         "operations": [
           "bigquery.jobs.insert"
@@ -614,6 +622,7 @@
       },
       "delete": {
         "class": "delete",
+        "accounts": "optional",
         "commits": "plan_delete",
         "operations": [
           "bigquery.jobs.insert"
@@ -621,6 +630,7 @@
       },
       "admin": {
         "class": "admin",
+        "accounts": "optional",
         "commits": "plan_admin",
         "operations": [
           "bigquery.jobs.insert"
@@ -643,8 +653,14 @@
           "bigquery.jobs.getQueryResults"
         ]
       },
+      "plan_revoke": {
+        "class": "read",
+        "accounts": "optional",
+        "plans": true
+      },
       "cancel": {
         "class": "write",
+        "accounts": "optional",
         "commits": "plan_cancel",
         "operations": [
           "bigquery.jobs.cancel",
@@ -653,11 +669,18 @@
       },
       "save": {
         "class": "export",
+        "accounts": "optional",
         "commits": "plan_save",
         "operations": [
           "bigquery.jobs.getQueryResults",
           "bigquery.jobs.get"
         ]
+      },
+      "revoke": {
+        "class": "write",
+        "accounts": "optional",
+        "commits": "plan_revoke",
+        "effect": "ask"
       }
     },
     "sources": [
@@ -1789,6 +1812,36 @@
           ],
           "additionalProperties": false
         }
+      },
+      {
+        "id": "bigquery.revoke",
+        "effect": "local",
+        "preview": "plan_revoke",
+        "commit": "revoke",
+        "input": {
+          "type": "object",
+          "properties": {},
+          "additionalProperties": false
+        },
+        "output": {
+          "type": "object",
+          "properties": {
+            "account": {
+              "type": "string",
+              "minLength": 1,
+              "title": "Account"
+            },
+            "revoked": {
+              "type": "boolean",
+              "title": "Revoked"
+            }
+          },
+          "required": [
+            "account",
+            "revoked"
+          ],
+          "additionalProperties": false
+        }
       }
     ],
     "events": {
@@ -1800,7 +1853,7 @@
     "@opencode/plugin": "2.5.1",
     "@opencode/sdk": "2.5.1",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.6.0",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.0",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vitest": "5.0.5",

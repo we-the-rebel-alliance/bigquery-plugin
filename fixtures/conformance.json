@@ -673,6 +673,31 @@
           "trust": "untrusted"
         }
       }
+    },
+    {
+      "id": "bigquery.revoke",
+      "preview": {
+        "answer": {
+          "output": {
+            "account": "work",
+            "revoked": true
+          },
+          "changes": [
+            "Revoke the local BigQuery sign-in state for account \"work\" only."
+          ],
+          "cost": "Revoking local sign-in state is free.",
+          "trust": "untrusted"
+        }
+      },
+      "commit": {
+        "answer": {
+          "output": {
+            "account": "work",
+            "revoked": true
+          },
+          "trust": "untrusted"
+        }
+      }
     }
   ],
   "grants": {
@@ -842,7 +867,8 @@
         "path": ".bigquery/results/results.jsonl",
         "format": "jsonl",
         "overwrite": true
-      }
+      },
+      "plan_revoke": {}
     }
   }
 }

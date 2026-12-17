@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { type ActGrant, type ActHost, type ActRequest, act } from "@we-the-rebel-alliance/plugin-contract/act";
 import { manifestHash } from "@we-the-rebel-alliance/plugin-contract/manifest";
 import { describe, expect, test } from "vitest";
-import { CANCEL_INPUT, CANCEL_OUTPUT, PLAN_INPUT, SAVE_ACTION_OUTPUT, SAVE_INPUT } from "../../src/handlers/schemas.js";
+import { CANCEL_INPUT, CANCEL_OUTPUT, EMPTY, PLAN_INPUT, SAVE_ACTION_OUTPUT, SAVE_INPUT } from "../../src/handlers/schemas.js";
 import { manifest } from "../../src/manifest.js";
 
 const INPUTS = {
@@ -15,6 +15,7 @@ const INPUTS = {
   admin: PLAN_INPUT,
   cancel: CANCEL_INPUT,
   save: SAVE_INPUT,
+  revoke: EMPTY,
 } as const;
 type Commit = keyof typeof INPUTS;
 const COMMITS = Object.keys(INPUTS) as Commit[];
@@ -26,6 +27,7 @@ const SAMPLE: Record<Commit, Record<string, unknown>> = {
   admin: { sql: "SELECT 1" },
   cancel: { jobId: "oc_00000000-0000-4000-8000-000000000001" },
   save: { jobId: "oc_00000000-0000-4000-8000-000000000001", path: "results.jsonl", format: "jsonl", overwrite: true },
+  revoke: {},
 };
 const FIXTURE = new URL("../../fixtures/conformance.json", import.meta.url);
 const CONSUMER = "consumer:test";
@@ -80,7 +82,7 @@ describe("declared actions", () => {
       expect(action, commit).toBeDefined();
       expect(action!.id).toBe(`bigquery.${commit}`);
       expect(action!.preview).toBe(`plan_${commit}`);
-      expect(action!.effect).toBe(commit === "save" ? "local" : "irreversible");
+      expect(action!.effect).toBe(commit === "save" || commit === "revoke" ? "local" : "irreversible");
       expect(manifest.methods[action!.preview]?.plans).toBe(true);
       expect(manifest.methods[action!.preview]?.class).toBe("read");
       expect(manifest.methods[action!.commit]?.commits).toBe(action!.preview);

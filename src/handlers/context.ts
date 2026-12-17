@@ -17,6 +17,8 @@ export interface HandlerDeps {
   readonly hostVersion: string;
   /** Integration problems from account registration, one line each; status shows them. */
   readonly accountProblems: readonly string[];
+  /** Optional hook to revoke one alias's local auth state without affecting other aliases. */
+  readonly revokeAccount?: ((alias: string, signal: AbortSignal) => Promise<void>) | undefined;
 }
 
 /** One call: the register resolved the account and the door's context. */

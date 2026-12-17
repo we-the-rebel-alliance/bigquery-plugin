@@ -9,6 +9,7 @@ The manifest's own declaration, then what each capability does. `plugin-kit docs
 | Method | Class | Accounts | Operations |
 |---|---|---|---|
 | `status` | read | none | none |
+| `accounts_list` | read | none | none |
 | `probe` | read | optional | none |
 | `list` | read | optional | `bigquery.projects.list`, `bigquery.datasets.list`, `bigquery.tables.list`, `bigquery.routines.list`, `bigquery.tables.get` |
 | `table` | read | optional | `bigquery.tables.get`, `bigquery.tabledata.list`, `bigquery.rowAccessPolicies.list`, `bigquery.jobs.query` |
@@ -28,16 +29,18 @@ The manifest's own declaration, then what each capability does. `plugin-kit docs
 | `plan_delete` | read | optional | `bigquery.jobs.insert` |
 | `plan_admin` | read | optional | `bigquery.jobs.insert` |
 | `plan_query` | read | optional | `bigquery.jobs.insert` |
-| `run_query` | read | none | `bigquery.jobs.insert`, `bigquery.jobs.getQueryResults`, `bigquery.jobs.get`, `bigquery.jobs.cancel` |
-| `write` | write | none | `bigquery.jobs.insert` |
-| `export` | export | none | `bigquery.jobs.insert` |
-| `share` | share | none | `bigquery.jobs.insert` |
-| `delete` | delete | none | `bigquery.jobs.insert` |
-| `admin` | admin | none | `bigquery.jobs.insert` |
+| `run_query` | read | optional | `bigquery.jobs.insert`, `bigquery.jobs.getQueryResults`, `bigquery.jobs.get`, `bigquery.jobs.cancel` |
+| `write` | write | optional | `bigquery.jobs.insert` |
+| `export` | export | optional | `bigquery.jobs.insert` |
+| `share` | share | optional | `bigquery.jobs.insert` |
+| `delete` | delete | optional | `bigquery.jobs.insert` |
+| `admin` | admin | optional | `bigquery.jobs.insert` |
 | `plan_cancel` | read | optional | `bigquery.jobs.get` |
 | `plan_save` | read | optional | `bigquery.jobs.get`, `bigquery.jobs.getQueryResults` |
-| `cancel` | write | none | `bigquery.jobs.cancel`, `bigquery.jobs.get` |
-| `save` | export | none | `bigquery.jobs.getQueryResults`, `bigquery.jobs.get` |
+| `plan_revoke` | read | optional | none |
+| `cancel` | write | optional | `bigquery.jobs.cancel`, `bigquery.jobs.get` |
+| `save` | export | optional | `bigquery.jobs.getQueryResults`, `bigquery.jobs.get` |
+| `revoke` | write | optional | none |
 
 ### Sources
 
@@ -58,6 +61,7 @@ The manifest's own declaration, then what each capability does. `plugin-kit docs
 | `bigquery.admin` | irreversible | `plan_admin` | `admin` |
 | `bigquery.cancel` | irreversible | `plan_cancel` | `cancel` |
 | `bigquery.save` | local | `plan_save` | `save` |
+| `bigquery.revoke` | local | `plan_revoke` | `revoke` |
 
 ### Bus events
 

@@ -5,7 +5,7 @@ import { Plugin } from "@opencode/plugin";
 import { assertHost, register } from "@we-the-rebel-alliance/plugin-contract/register";
 import { registerPluginAccounts } from "./accounts.js";
 import { grantWiring } from "./action-grant.js";
-import { type AuthContext, attachAuthHost, authHost, createAuthPort } from "./auth/index.js";
+import { type AuthContext, attachAuthHost, authHost, createAuthPort, revokeAliasAuth } from "./auth/index.js";
 import { stateDirOf } from "./auth/keys.js";
 import { createHandlers } from "./handlers/index.js";
 import { manifest, packageFile, version } from "./manifest.js";
@@ -29,7 +29,15 @@ export default Plugin.define({
       const registered = await registerPluginAccounts({ context: context as never, options, fetch: globalThis.fetch, stateDir });
       const accountProblems = [...registered.problems];
       const ports = createProvider({ options, auth, fetch: globalThis.fetch, stateDir });
-      const handlers = createHandlers({ manifest, ports, options, version, hostVersion: context.app.version, accountProblems });
+      const handlers = createHandlers({
+        manifest,
+        ports,
+        options,
+        version,
+        hostVersion: context.app.version,
+        accountProblems,
+        revokeAccount: (alias) => revokeAliasAuth(context as unknown as AuthContext, options, stateDir, alias),
+      });
       const grant = grantWiring(context, packageFile.name);
       const registration = await register(context, manifest, handlers, {
         ...(grant === undefined ? {} : { grant }),
