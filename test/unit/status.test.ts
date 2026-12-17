@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "vitest";
+import { createHandlers } from "../../src/handlers/index.js";
 import { version } from "../../src/manifest.js";
 import { harness, testCall } from "../support/harness.js";
 
@@ -35,5 +36,40 @@ describe("status", () => {
       ["account.signed_out@1", "work"],
     ]);
     expect(written.every((event) => event.source === `plugin://bigquery/${version}`)).toBe(true);
+  });
+
+  test("accounts_list, explicit accounts mode on execution methods, and per-alias revoke stay isolated", async () => {
+    const h = harness();
+    h.auth.signedIn.delete("personal");
+    const listed = await h.handlers.accounts_list!.run({}, testCall("work"));
+    expect(listed).toEqual({
+      accounts: [{ account: "work", mode: "interactive", level: "write", active: true }],
+      trust: "untrusted",
+    });
+
+    for (const method of ["run_query", "write", "export", "share", "delete", "admin", "cancel", "save"] as const) {
+      expect(h.manifest.methods[method]?.accounts).toBe("optional");
+    }
+
+    const revoked: string[] = [];
+    const handlers = createHandlers({
+      manifest: h.manifest,
+      ports: h.ports,
+      options: h.options,
+      version,
+      hostVersion: "2.5.1",
+      accountProblems: [],
+      revokeAccount: async (alias) => {
+        revoked.push(alias);
+        h.auth.signedIn.delete(alias);
+      },
+    });
+    h.auth.signedIn.add("personal");
+    const preview = await handlers.plan_revoke!.run({}, testCall("work"));
+    const committed = await handlers.revoke!.run({ planId: "plan_revoke_1" }, testCall("work", { plan: preview }));
+    expect(committed).toEqual({ output: { account: "work", revoked: true }, trust: "untrusted" });
+    expect(revoked).toEqual(["work"]);
+    expect(h.auth.signedIn.has("work")).toBe(false);
+    expect(h.auth.signedIn.has("personal")).toBe(true);
   });
 });

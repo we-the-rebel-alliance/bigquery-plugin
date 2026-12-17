@@ -300,7 +300,7 @@ export interface IntegrationRequest {
 }
 
 /** The method registration `registerAccounts` passes to `ctx.integration.transform`. */
-export function integrationMethod(input: IntegrationRequest): { integrationID: string; method: Record<string, unknown>; authorize: unknown; refresh: unknown; label: unknown } {
+export function integrationMethod(input: IntegrationRequest): { integrationID: string; method: Record<string, unknown>; authorize: unknown; refresh: unknown; revoke: unknown; label: unknown } {
   const { alias, settings, host, fetch, now, options } = input;
   const state = authState(options, input.stateDir ?? stateDirOf());
   const accountClient = clientFromOption(settings.oauthClient);
@@ -336,8 +336,29 @@ export function integrationMethod(input: IntegrationRequest): { integrationID: s
     method: { id: "google", type: "oauth", label: "Sign in with Google", form: signInForm(alias, configuredClient, redirectOption, settings.scopes ?? []) },
     authorize,
     refresh: (credential: HostCredential) => refreshSignIn({ alias, name, credential, state, fetch, now }),
+    // Google's /revoke endpoint is project-wide (design §3.1), so per-alias revoke clears only this alias's local auth state.
+    revoke: async () => {
+      forgetAlias(state, alias);
+    },
     label: (credential: HostCredential) => readSignIn(credential.metadata)?.record.email ?? alias,
   };
+}
+
+/** Clear cached per-alias auth state and mark only that alias's interactive host connection as needing sign-in. */
+export async function revokeAliasAuth(context: AuthContext, options: Options, stateDir: string, alias: string): Promise<void> {
+  forgetAlias(authState(options, stateDir), alias);
+  const settings = accountsOf(options)[alias];
+  if (settings?.mode !== "interactive") return;
+  const integrationID = integrationIdFor(alias);
+  const connection = await context.integration.connection.active(integrationID).catch(() => undefined);
+  if (!connection || !context.integration.connection.status) return;
+  await context.integration.connection
+    .status({
+      integrationID,
+      connection,
+      status: { status: "needs_auth", message: `BigQuery sign-in revoked for ${alias}. Sign in again.` },
+    })
+    .catch(() => undefined);
 }
 
 /** Builds the credential a completed sign-in leaves in OpenCode's store. Access tokens stay in memory: `access` is empty. */

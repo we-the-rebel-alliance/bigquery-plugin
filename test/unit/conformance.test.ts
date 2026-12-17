@@ -55,6 +55,7 @@ describe("conformance fixture", () => {
       { id: "bigquery.admin", preview: "plan_admin", commit: "admin", input: { sql: "CREATE RESERVATION `alpha-analytics.us.daily`", reason: "the conformance recording" } },
       { id: "bigquery.cancel", preview: "plan_cancel", commit: "cancel", input: { jobId: "oc_00000000-0000-4000-8000-000000000001" } },
       { id: "bigquery.save", preview: "plan_save", commit: "save", input: { jobId: "oc_00000000-0000-4000-8000-000000000001", path: join(tempDir, "results.jsonl"), format: "jsonl", overwrite: true } },
+      { id: "bigquery.revoke", preview: "plan_revoke", commit: "revoke", input: {} },
     ] as const;
     const actions: Array<Record<string, unknown>> = [];
     for (const entry of actionCases) {
@@ -135,6 +136,7 @@ describe("conformance fixture", () => {
           plan_admin: { sql: "CREATE RESERVATION `alpha-analytics.us.daily`", reason: "the conformance recording" },
           plan_cancel: { jobId: "oc_00000000-0000-4000-8000-000000000001" },
           plan_save: { jobId: "oc_00000000-0000-4000-8000-000000000001", path: ".bigquery/results/results.jsonl", format: "jsonl", overwrite: true },
+          plan_revoke: {},
         },
       },
     };
