@@ -248,7 +248,7 @@
                 "count": 0
               }
             ],
-            "usd": 0.0000059604644775390625
+            "usd": 5.9604644775390625e-06
           },
           "trust": "untrusted"
         }
@@ -314,7 +314,7 @@
                 "count": 0
               }
             ],
-            "usd": 0.0000059604644775390625
+            "usd": 5.9604644775390625e-06
           },
           "trust": "untrusted"
         }
@@ -338,11 +338,12 @@
     ],
     "status": {
       "name": "bigquery",
-      "version": "0.0.5",
+      "version": "0.0.6",
       "host": {
-        "version": "2.5.1",
-        "range": ">=2.4.5 <2.6.0",
+        "version": "2.6.4",
+        "range": ">=2.5.1 <2.7.0",
         "tested": [
+          "2.6.4",
           "2.5.1"
         ]
       },
@@ -404,7 +405,7 @@
             "ddlOperation": "CREATE",
             "bytesProcessed": 0,
             "bytesBilled": 1048576,
-            "costUsd": 0.0000059604644775390625,
+            "costUsd": 5.9604644775390625e-06,
             "cacheHit": false,
             "trust": "untrusted"
           },
@@ -426,14 +427,14 @@
             ],
             "bytes": 1048576,
             "accuracy": "PRECISE",
-            "usd": 0.0000059604644775390625,
+            "usd": 5.9604644775390625e-06,
             "capBytes": 10737418240,
             "bound": "The cap bounds this statement."
           },
           "changes": [],
           "cost": {
             "bytes": 1048576,
-            "usd": 0.0000059604644775390625,
+            "usd": 5.9604644775390625e-06,
             "capBytes": 10737418240
           },
           "trust": "untrusted"
@@ -451,7 +452,7 @@
             },
             "bytesProcessed": 1048576,
             "bytesBilled": 1048576,
-            "costUsd": 0.0000059604644775390625,
+            "costUsd": 5.9604644775390625e-06,
             "cacheHit": false,
             "trust": "untrusted"
           },
@@ -500,7 +501,7 @@
             },
             "bytesProcessed": 0,
             "bytesBilled": 1048576,
-            "costUsd": 0.0000059604644775390625,
+            "costUsd": 5.9604644775390625e-06,
             "cacheHit": false,
             "trust": "untrusted"
           },
@@ -524,7 +525,7 @@
             ],
             "bytes": 1048576,
             "accuracy": "PRECISE",
-            "usd": 0.0000059604644775390625,
+            "usd": 5.9604644775390625e-06,
             "capBytes": 10737418240,
             "bound": "The cap bounds this statement."
           },
@@ -533,7 +534,7 @@
           ],
           "cost": {
             "bytes": 1048576,
-            "usd": 0.0000059604644775390625,
+            "usd": 5.9604644775390625e-06,
             "capBytes": 10737418240
           },
           "trust": "untrusted"
@@ -552,7 +553,7 @@
             "affectedRows": 3,
             "bytesProcessed": 1048576,
             "bytesBilled": 1048576,
-            "costUsd": 0.0000059604644775390625,
+            "costUsd": 5.9604644775390625e-06,
             "cacheHit": false,
             "trust": "untrusted"
           },
@@ -598,7 +599,7 @@
             },
             "bytesProcessed": 0,
             "bytesBilled": 1048576,
-            "costUsd": 0.0000059604644775390625,
+            "costUsd": 5.9604644775390625e-06,
             "cacheHit": false,
             "trust": "untrusted"
           },

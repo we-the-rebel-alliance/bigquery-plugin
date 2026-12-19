@@ -1,4 +1,4 @@
-// The RPC output proof on OpenCode 2.5.1: `events_list` answers a populated page through the host's RPC door. Its
+// The RPC output proof on OpenCode 2.6.4: `events_list` answers a populated page through the host's RPC door. Its
 // page schema carries `pattern` keywords, and v0.4.1 is the contract release that attaches the Standard Schema validator
 // to output schemas, so this call succeeds instead of answering `rpc.invalid_output`.
 import { existsSync, mkdtempSync, rmSync } from "node:fs";
@@ -55,7 +55,7 @@ async function createHost() {
   const host = await sdk.OpenCode.create({
     plugins: [wrapper as never],
     config: { directory: work },
-    app: { name: "opencode", version: "2.5.1" },
+    app: { name: "opencode", version: "2.6.4" },
     log: { level: "error", emit: () => undefined },
   });
   const session = await host.sessions.create({ location: { directory: work }, agent: "build", permissions: [] });

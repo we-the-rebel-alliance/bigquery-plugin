@@ -35,7 +35,7 @@ const ACCOUNT = "work";
 const HOST_SIGNED = "host-signed";
 const installed = {
   package: "@we-the-rebel-alliance/bigquery-plugin",
-  version: "0.0.5",
+  version: "0.0.6",
   directory: new URL("../../", import.meta.url).pathname,
   manifest,
   hash: manifestHash(manifest),

@@ -40,7 +40,7 @@ jobs:
     with:
       runner: boxd-public
       install: true
-      opencode-version: "2.5.1"
+      opencode-version: "2.6.4"
 
   # `node scripts/pack.mjs`: the tarball holds the built entry, the skills, the assets and the licence, and nothing
   # else, with no runtime dependency and no lifecycle script. The reusable `check` does not run it.

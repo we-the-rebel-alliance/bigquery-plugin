@@ -63,8 +63,8 @@ side by side.
   repository is BigQuery's methods for OpenCode alone.
 - **Publishes:** a GitHub Release for each `v<version>` tag with the packed plugin tarball (manifest capabilities
   version 1, on plugin-contract v0), its conformance report (plugin-contract v0) and `SHA256SUMS`; nothing to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.8.0, pinned in `package-lock.json` at commit
-  `97fdf34a7deb0aebacf364b94174312a9ed41eff`; OpenCode's `@opencode/plugin` 2.5.1 host API; and Google's BigQuery
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.9.0, pinned in `package-lock.json` at commit
+  `d4a0d0db5b48e06d883555ab9fb39ba94e6c692a`; OpenCode's `@opencode/plugin` 2.6.4 host API; and Google's BigQuery
   REST API v2 with OAuth 2.0, which carry no version pin.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode from the release tag; `deploy` does not run it,
   and no hosted fleet pins it.
@@ -87,11 +87,11 @@ side by side.
 ## 30-second start
 
 ```sh
-# 1. Install (OpenCode >=2.4.5 <2.6.0)
-opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.5
+# 1. Install (OpenCode >=2.5.1 <2.7.0)
+opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.6
 
 # 2. Name the billing project in opencode.json
-#    { "plugins": [ { "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.5",
+#    { "plugins": [ { "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.6",
 #                     "options": { "accounts": { "default": { "billingProject": "my-project-1234" } } } } ] }
 
 # 3. Start OpenCode, sign in, then ask
@@ -136,7 +136,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full loop, and [AGENTS.md](AGENTS
 The owner cuts a release on `master` with `npx plugin-kit release <version>`, which tags `v<version>`. The tag runs
 `.github/workflows/release.yml`: it checks that the tag is on `master` and is `v` followed by the version in
 `package.json`, and publishes a GitHub Release with the packed tarball, the conformance report and `SHA256SUMS`.
-Releases are not published to npm; a consumer pins the tag, as `github:we-the-rebel-alliance/bigquery-plugin#v0.0.5`
+Releases are not published to npm; a consumer pins the tag, as `github:we-the-rebel-alliance/bigquery-plugin#v0.0.6`
 does.
 
 ## Licence

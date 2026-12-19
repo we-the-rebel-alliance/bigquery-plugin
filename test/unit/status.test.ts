@@ -57,7 +57,7 @@ describe("status", () => {
       ports: h.ports,
       options: h.options,
       version,
-      hostVersion: "2.5.1",
+      hostVersion: "2.6.4",
       accountProblems: [],
       revokeAccount: async (alias) => {
         revoked.push(alias);

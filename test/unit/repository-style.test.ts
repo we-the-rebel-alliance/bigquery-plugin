@@ -129,7 +129,7 @@ describe("repository style", () => {
     expect(jobs.plugin?.uses, "ci.yml does not call the reusable plugin CI").toBe(
       `${REUSABLE}/reusable-plugin-ci.yml@master`,
     );
-    expect(jobs.plugin?.with).toEqual({ runner: "boxd-public", install: true, "opencode-version": "2.5.1" });
+    expect(jobs.plugin?.with).toEqual({ runner: "boxd-public", install: true, "opencode-version": "2.6.4" });
     expect(jobs.pack?.steps?.map((step) => step.run), "ci.yml does not keep the pack stage").toContain("npm run pack");
     expect(jobs["repo-check"]?.uses, "ci.yml does not call the organisation repository check").toBe(
       `${REUSABLE}/reusable-repository-check.yml@master`,
@@ -231,10 +231,10 @@ describe("repository style", () => {
     expect(existsSync(new URL(".github/CODEOWNERS", REPO)), "CODEOWNERS is missing").toBe(true);
   });
 
-  test("the package is private, version 0.0.5, and its description is in house style", () => {
+  test("the package is private, version 0.0.6, and its description is in house style", () => {
     const pkg = JSON.parse(read("package.json")) as { private?: boolean; description?: string; version?: string };
     expect(pkg.private, "package.json is not private").toBe(true);
-    expect(pkg.version, "the package is not 0.0.5").toBe("0.0.5");
+    expect(pkg.version, "the package is not 0.0.6").toBe("0.0.6");
     const description = pkg.description ?? "";
     expect(description, "the description is empty").not.toBe("");
     expect(description.length, "the description is longer than 120 characters").toBeLessThanOrEqual(120);
@@ -304,10 +304,10 @@ describe("repository style", () => {
     expect(read("mkdocs.yml"), "mkdocs.yml names a font host").not.toMatch(fontHost);
   });
 
-  test("the contract pin, lockfile, installed package and notice name v0.8.0 at its commit over https", () => {
-    const tag = "v0.8.0";
-    const version = "0.8.0";
-    const commit = "97fdf34a7deb0aebacf364b94174312a9ed41eff";
+  test("the contract pin, lockfile, installed package and notice name v0.9.0 at its commit over https", () => {
+    const tag = "v0.9.0";
+    const version = "0.9.0";
+    const commit = "d4a0d0db5b48e06d883555ab9fb39ba94e6c692a";
     const name = "@we-the-rebel-alliance/plugin-contract";
     const url = "git+https://github.com/we-the-rebel-alliance/plugin-contract.git";
     const pkg = JSON.parse(read("package.json")) as { devDependencies?: Record<string, string> };
@@ -320,7 +320,7 @@ describe("repository style", () => {
     expect(entry?.version, "the lockfile names another contract version").toBe(version);
     expect(entry?.resolved, "the lockfile records another contract commit or URL").toBe(`${url}#${commit}`);
     const installed = JSON.parse(read(`node_modules/${name}/package.json`)) as { version?: string };
-    expect(installed.version, "the installed contract is not 0.8.0").toBe(version);
+    expect(installed.version, "the installed contract is not 0.9.0").toBe(version);
     expect(read("NOTICE"), "NOTICE does not name the installed contract").toContain(`## ${name} ${version} (MIT)`);
     for (const path of ["README.md", "docs/reference/contract.md"]) {
       const text = read(path);
