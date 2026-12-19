@@ -26,7 +26,7 @@ interface ErrorEntry {
 export const ErrorCode = {
   // ── Setup ─────────────────────────────────────────────────────────────
   HOST_UNTESTED: {
-    meaning: "The OpenCode version is outside the supported range (>=2.4.5 <2.6.0).",
+    meaning: "The OpenCode version is outside the supported range (>=2.5.1 <2.7.0).",
     next: "Update OpenCode or the plugin, or set the plugin option allowUntestedHost: true.",
     state: "setup",
     owner: "day0",

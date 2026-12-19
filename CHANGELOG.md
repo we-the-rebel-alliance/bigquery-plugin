@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.0.6 (2026-12-19)
+
+- **OpenCode 2.6.4 and contract pin (`v0.9.0`):** upgrades `@opencode/plugin` and `@opencode/sdk` to `2.6.4`, sets `host.opencode` to `>=2.5.1 <2.7.0` (`tested: ["2.6.4", "2.5.1"]`), and pins `@we-the-rebel-alliance/plugin-contract` (`plugin-contract` v0.9.0) at commit `d4a0d0db5b48e06d883555ab9fb39ba94e6c692a` over `git+https://`.
+
 ## 0.0.5 (2026-12-14)
 
 The OpenCode 2.5.1 baseline and Decision 0058: the host API, the contract, the reusable workflows and the repository

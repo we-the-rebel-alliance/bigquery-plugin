@@ -37,7 +37,7 @@ function makeContext(store: Map<string, unknown>) {
   const handlers: Record<string, RpcHandler> = {};
   let failWrites = (store as { failWrites?: boolean }).failWrites === true;
   const context = {
-    app: { name: "opencode", version: "2.5.1" },
+    app: { name: "opencode", version: "2.6.4" },
     location: { directory: process.cwd() },
     options: OPTIONS,
     agent: {
