@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "provider": {
+    "id": "bigquery",
+    "label": "BigQuery"
+  },
+  "artwork": [
+    {
+      "iconIndex": 0,
+      "purpose": "provider",
+      "background": "light"
+    },
+    {
+      "iconIndex": 1,
+      "purpose": "provider",
+      "background": "light",
+      "size": 128
+    },
+    {
+      "iconIndex": 2,
+      "purpose": "provider",
+      "background": "light",
+      "size": 256
+    }
+  ],
+  "connection": {
+    "accountLabel": "Google account",
+    "instructions": "Check your Google account and billing project. Both access levels request the BigQuery scope. The plugin also checks your chosen level before making changes.",
+    "setup": {
+      "kind": "provider_registration",
+      "audience": "admin"
+    },
+    "scopeDescriptions": {
+      "openid": "Confirm which Google account you choose.",
+      "https://www.googleapis.com/auth/userinfo.email": "See the email address of that Google account.",
+      "https://www.googleapis.com/auth/bigquery": "Use BigQuery data and jobs, including changes allowed by your Google Cloud permissions.",
+      "https://www.googleapis.com/auth/bigquery.insertdata": "Insert data into BigQuery. The plugin checks this scope for write access.",
+      "https://www.googleapis.com/auth/cloud-platform": "Access Google Cloud resources within your account permissions."
+    }
+  }
+}
