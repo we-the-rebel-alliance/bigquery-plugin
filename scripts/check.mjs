@@ -13,7 +13,7 @@ const STAGES = [
   { name: "workflows", command: "node", args: ["scripts/actionlint.mjs"] },
   { name: "typecheck", command: "npx", args: ["tsc", "--noEmit"] },
   { name: "bundle", command: "npm", args: ["run", "bundle"] },
-  { name: "unit", command: "npx", args: ["vitest", "run"] },
+  { name: "unit", command: "npm", args: ["test"] },
   { name: "docs", command: "npx", args: ["plugin-kit", "docs", "--check"] },
   { name: "conformance", command: "npx", args: ["plugin-kit", "check"] },
   { name: "pack", command: "node", args: ["scripts/pack.mjs"] },

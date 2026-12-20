@@ -63,11 +63,19 @@ side by side.
   repository is BigQuery's methods for OpenCode alone.
 - **Publishes:** a GitHub Release for each `v<version>` tag with the packed plugin tarball (manifest capabilities
   version 1, on plugin-contract v0), its conformance report (plugin-contract v0) and `SHA256SUMS`; nothing to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.9.0, pinned in `package-lock.json` at commit
-  `d4a0d0db5b48e06d883555ab9fb39ba94e6c692a`; OpenCode's `@opencode/plugin` 2.6.4 host API; and Google's BigQuery
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.10.0, pinned in `package-lock.json` at commit
+  `2b82d278d07186852382fba26b51f974f3529466`; OpenCode's `@opencode/plugin` 2.6.4 host API; and Google's BigQuery
   REST API v2 with OAuth 2.0, which carry no version pin.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode from the release tag; `deploy` does not run it,
   and no hosted fleet pins it.
+
+### Connection display
+
+Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
+Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.10.0/docs/reference/presentation.md).
+The host chooses an available account method and verifies the selected account after approval.
+Show only the scopes the current connection requests, then the scopes the provider actually grants.
 
 ## Highlights
 
