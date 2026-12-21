@@ -304,10 +304,10 @@ describe("repository style", () => {
     expect(read("mkdocs.yml"), "mkdocs.yml names a font host").not.toMatch(fontHost);
   });
 
-  test("the contract pin, lockfile, installed package and notice name v0.10.0 at its commit over https", () => {
-    const tag = "v0.10.0";
-    const version = "0.10.0";
-    const commit = "2b82d278d07186852382fba26b51f974f3529466";
+  test("the contract pin, lockfile, installed package and notice name v0.0.0-beta at its commit over https", () => {
+    const tag = "v0.0.0-beta";
+    const version = "0.0.0-beta";
+    const commit = "06404083bb6a9f201e05c95410afefcbee0ca570";
     const name = "@we-the-rebel-alliance/plugin-contract";
     const url = "git+https://github.com/we-the-rebel-alliance/plugin-contract.git";
     const pkg = JSON.parse(read("package.json")) as { devDependencies?: Record<string, string> };
@@ -320,7 +320,7 @@ describe("repository style", () => {
     expect(entry?.version, "the lockfile names another contract version").toBe(version);
     expect(entry?.resolved, "the lockfile records another contract commit or URL").toBe(`${url}#${commit}`);
     const installed = JSON.parse(read(`node_modules/${name}/package.json`)) as { version?: string };
-    expect(installed.version, "the installed contract is not 0.10.0").toBe(version);
+    expect(installed.version, "the installed contract is not 0.0.0-beta").toBe(version);
     expect(read("NOTICE"), "NOTICE does not name the installed contract").toContain(`## ${name} ${version} (MIT)`);
     for (const path of ["README.md", "docs/reference/contract.md"]) {
       const text = read(path);
