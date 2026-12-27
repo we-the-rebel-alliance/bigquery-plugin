@@ -72,7 +72,25 @@ function stringStart(sql: string, at: number): { readonly length: number; readon
   return undefined
 }
 
-const isSpace = (ch: string) => ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f" || ch === "\v"
+/** Whitespace accepted by GoogleSQL (`googlesql/parser/googlesql.tm`). Omits U+1680, U+180E, U+200B and U+FEFF. */
+const UNICODE_SPACE = new Set([
+  "\u00A0",
+  "\u2000",
+  "\u2001",
+  "\u2002",
+  "\u2003",
+  "\u2004",
+  "\u2005",
+  "\u2006",
+  "\u2007",
+  "\u2008",
+  "\u2009",
+  "\u200A",
+  "\u202F",
+  "\u205F",
+  "\u3000",
+])
+const isSpace = (ch: string) => ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\x08" || ch === "\f" || ch === "\v" || UNICODE_SPACE.has(ch)
 const isDigit = (ch: string) => ch >= "0" && ch <= "9"
 const isLetter = (ch: string) => (ch >= "A" && ch <= "Z") || (ch >= "a" && ch <= "z") || ch === "_"
 const isIdent = (ch: string) => isLetter(ch) || isDigit(ch) || ch === "$"
@@ -107,10 +125,18 @@ function scan(sql: string): Token[] {
   let line = 1
   let column = 1
   const advance = (count = 1) => {
-    for (let step = 0; step < count; step += 1) {
-      if (sql[at] === "\n") {
+    for (let step = 0; step < count && at < sql.length; step += 1) {
+      const current = sql[at]
+      if (current === "\n") {
         line += 1
         column = 1
+      } else if (current === "\r") {
+        if (sql[at + 1] !== "\n") {
+          line += 1
+          column = 1
+        } else {
+          column += 1
+        }
       } else column += 1
       at += 1
     }
@@ -135,12 +161,12 @@ function scan(sql: string): Token[] {
 
     // ── comments ───────────────────────────────────────────────────────
     if (ch === "-" && sql[at + 1] === "-") {
-      while (at < sql.length && sql[at] !== "\n") advance()
+      while (at < sql.length && sql[at] !== "\n" && sql[at] !== "\r") advance()
       push("comment", start, startLine, startColumn)
       continue
     }
     if (ch === "#") {
-      while (at < sql.length && sql[at] !== "\n") advance()
+      while (at < sql.length && sql[at] !== "\n" && sql[at] !== "\r") advance()
       push("comment", start, startLine, startColumn)
       continue
     }
@@ -160,7 +186,7 @@ function scan(sql: string): Token[] {
       continue
     }
 
-    // ── strings: '…', "…", '''…''', r'…', b'…', rb'…' ──────────────────
+    // ── strings and bytes: '…', "…", '''…''', r'…', b'…', rb'…', br'…' ─
     const string = stringStart(sql, at)
     if (string) {
       advance(string.length)
@@ -170,11 +196,17 @@ function scan(sql: string): Token[] {
       let closed = false
       while (at < sql.length) {
         const current = sql[at]!
-        if (current === "\\" && !string.raw) {
-          // An escape hides the next character, quote or not.
-          advance(2)
+        if (current === "\\") {
+          // In GoogleSQL (`googlesql.tm` `any_escape`), a backslash consumes the next character in raw literals too.
+          const next = sql[at + 1]
+          if (next === undefined) break
+          // Non-triple-quoted literals may not contain newlines, even when preceded by a backslash.
+          if (!triple && (next === "\n" || next === "\r")) break
+          advance(next === "\r" && sql[at + 2] === "\n" ? 3 : 2)
           continue
         }
+        // Non-triple-quoted literals may not contain unescaped newlines.
+        if (!triple && (current === "\n" || current === "\r")) break
         if (current === quote) {
           if (!triple) {
             advance()
@@ -202,11 +234,10 @@ function scan(sql: string): Token[] {
       while (at < sql.length) {
         const current = sql[at]!
         if (current === "\\") {
-          const next = sql[at + 1]
-          if (next === undefined) break
-          parts[parts.length - 1] += next
-          advance(2)
-          continue
+          fail("escaped-identifier", line, column)
+        }
+        if (current === "\n" || current === "\r") {
+          break
         }
         if (current === "`") {
           advance()
@@ -441,7 +472,8 @@ function chains(tokens: readonly Token[]): Chain[] {
       parts.push(...tokenNames(tokens[end + 2]!))
       end += 2
     }
-    out.push({ parts, end, called: isPunct(tokens[end + 1], "(") })
+    const chained = isPunct(tokens[index - 1], "(") && isPunct(tokens[index - 2], ".") && isPunct(tokens[end + 1], ")")
+    out.push({ parts, end, called: chained || isPunct(tokens[end + 1], "(") })
     index = end
   }
   return out

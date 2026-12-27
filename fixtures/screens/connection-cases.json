@@ -1,0 +1,209 @@
+{
+  "$comment": "Synthetic connection screen fixtures. Every brand, account, workspace and attempt is invented. Requested scopes are shown at review; only grantedScopes verified against a matching target are shown after connection.",
+  "cases": [
+    {
+      "id": "neutral-review",
+      "brand": null,
+      "stage": "review",
+      "requestedScopes": [
+        "openid",
+        "https://www.googleapis.com/auth/userinfo.email",
+        "https://www.googleapis.com/auth/bigquery"
+      ],
+      "account": "ana@example.test",
+      "expect": {
+        "stage": "review",
+        "brandShown": null,
+        "access": [
+          "openid",
+          "https://www.googleapis.com/auth/userinfo.email",
+          "https://www.googleapis.com/auth/bigquery"
+        ]
+      }
+    },
+    {
+      "id": "alternate-brand-review",
+      "brand": { "name": "Northwind Analytics", "accent": "#1f6f5c" },
+      "stage": "review",
+      "requestedScopes": [
+        "openid",
+        "https://www.googleapis.com/auth/userinfo.email",
+        "https://www.googleapis.com/auth/bigquery",
+        "https://www.googleapis.com/auth/bigquery.insertdata"
+      ],
+      "account": "ana@example.test",
+      "expect": {
+        "stage": "review",
+        "brandShown": "Northwind Analytics",
+        "accessCount": 4
+      }
+    },
+    {
+      "id": "second-brand-review",
+      "brand": { "name": "Acme Workspace", "accent": "#7a3e9d" },
+      "stage": "review",
+      "requestedScopes": [
+        "openid",
+        "https://www.googleapis.com/auth/userinfo.email",
+        "https://www.googleapis.com/auth/bigquery"
+      ],
+      "account": "sam@example.test",
+      "expect": {
+        "stage": "review",
+        "brandShown": "Acme Workspace",
+        "accessCount": 3
+      }
+    },
+    {
+      "id": "connected-shows-verified-scopes-only",
+      "brand": { "name": "Northwind Analytics", "accent": "#1f6f5c" },
+      "stage": "connected",
+      "requestedScopes": [
+        "openid",
+        "https://www.googleapis.com/auth/userinfo.email",
+        "https://www.googleapis.com/auth/bigquery",
+        "https://www.googleapis.com/auth/bigquery.insertdata"
+      ],
+      "account": "ana@example.test",
+      "target": {
+        "host": "host-example",
+        "subject": "subject-example",
+        "workspace": "workspace-example",
+        "provider": "bigquery",
+        "alias": "work",
+        "attempt": "attempt-1"
+      },
+      "observation": {
+        "target": {
+          "host": "host-example",
+          "subject": "subject-example",
+          "workspace": "workspace-example",
+          "provider": "bigquery",
+          "alias": "work",
+          "attempt": "attempt-1"
+        },
+        "state": "ready",
+        "grantedScopes": [
+          "openid",
+          "https://www.googleapis.com/auth/userinfo.email",
+          "https://www.googleapis.com/auth/bigquery"
+        ]
+      },
+      "expect": {
+        "stage": "connected",
+        "granted": [
+          "openid",
+          "https://www.googleapis.com/auth/userinfo.email",
+          "https://www.googleapis.com/auth/bigquery"
+        ],
+        "assertNotGranted": [
+          "https://www.googleapis.com/auth/bigquery.insertdata"
+        ]
+      }
+    },
+    {
+      "id": "wrong-account-is-not-connected",
+      "brand": null,
+      "stage": "connected",
+      "account": "ana@example.test",
+      "target": {
+        "host": "host-example",
+        "subject": "subject-work",
+        "workspace": "workspace-example",
+        "provider": "bigquery",
+        "alias": "work",
+        "attempt": "attempt-2"
+      },
+      "observation": {
+        "target": {
+          "host": "host-example",
+          "subject": "subject-personal",
+          "workspace": "workspace-example",
+          "provider": "bigquery",
+          "alias": "work",
+          "attempt": "attempt-2"
+        },
+        "state": "ready",
+        "grantedScopes": [
+          "openid",
+          "https://www.googleapis.com/auth/userinfo.email",
+          "https://www.googleapis.com/auth/bigquery"
+        ]
+      },
+      "expect": {
+        "stage": "failed",
+        "accessCount": 0
+      }
+    },
+    {
+      "id": "reassigned-alias-is-not-connected",
+      "brand": null,
+      "stage": "connected",
+      "account": "sam@example.test",
+      "target": {
+        "host": "host-example",
+        "subject": "subject-example",
+        "workspace": "workspace-example",
+        "provider": "bigquery",
+        "alias": "work",
+        "attempt": "attempt-3"
+      },
+      "observation": {
+        "target": {
+          "host": "host-example",
+          "subject": "subject-example",
+          "workspace": "workspace-example",
+          "provider": "bigquery",
+          "alias": "personal",
+          "attempt": "attempt-3"
+        },
+        "state": "ready",
+        "grantedScopes": [
+          "openid",
+          "https://www.googleapis.com/auth/userinfo.email",
+          "https://www.googleapis.com/auth/bigquery"
+        ]
+      },
+      "expect": {
+        "stage": "failed",
+        "accessCount": 0
+      }
+    },
+    {
+      "id": "unknown-scope-uses-safe-fallback",
+      "brand": { "name": "Workspace <script>alert(1)</script> & Co", "accent": "#123456" },
+      "stage": "connected",
+      "account": "ana@example.test",
+      "target": {
+        "host": "host-example",
+        "subject": "subject-example",
+        "workspace": "workspace-example",
+        "provider": "bigquery",
+        "alias": "work",
+        "attempt": "attempt-4"
+      },
+      "observation": {
+        "target": {
+          "host": "host-example",
+          "subject": "subject-example",
+          "workspace": "workspace-example",
+          "provider": "bigquery",
+          "alias": "work",
+          "attempt": "attempt-4"
+        },
+        "state": "ready",
+        "grantedScopes": [
+          "https://www.googleapis.com/auth/bigquery",
+          "https://www.googleapis.com/auth/unknown.scope"
+        ]
+      },
+      "expect": {
+        "stage": "connected",
+        "accessDescriptions": [
+          "Use BigQuery data and jobs, including changes allowed by your Google Cloud permissions.",
+          "https://www.googleapis.com/auth/unknown.scope"
+        ]
+      }
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/bigquery-plugin",
-  "version": "0.0.7",
+  "version": "0.0.0-beta",
   "private": true,
   "description": "BigQuery's REST API as OpenCode tools: datasets, tables, capped queries, saved results and planned changes",
   "keywords": [
@@ -51,7 +51,7 @@
     "typecheck": "tsc --noEmit"
   },
   "capabilities": {
-    "version": 1,
+    "version": 2,
     "plugin": {
       "name": "bigquery",
       "title": "BigQuery",
@@ -76,11 +76,8 @@
         }
       ],
       "host": {
-        "opencode": ">=2.5.1 <2.7.0",
-        "tested": [
-          "2.6.4",
-          "2.5.1"
-        ]
+        "opencode": "2.6.7",
+        "tested": []
       }
     },
     "accounts": {
@@ -89,6 +86,20 @@
         "$ref": "#/options/properties/accounts/additionalProperties"
       },
       "owner": "mailto"
+    },
+    "egress": {
+      "hosts": [
+        "bigquery.googleapis.com",
+        "oauth2.googleapis.com",
+        "accounts.google.com"
+      ],
+      "authorization": [
+        "accounts.google.com",
+        "oauth2.googleapis.com"
+      ]
+    },
+    "toolList": {
+      "stable": true
     },
     "options": {
       "type": "object",
@@ -205,7 +216,7 @@
         "allowUntestedHost": {
           "type": "boolean",
           "default": false,
-          "description": "Start outside the tested OpenCode range."
+          "description": "Accepted and has no effect. The plugin starts on other OpenCode versions, and status reports them as untested."
         },
         "oauthClient": {
           "type": "object",
@@ -252,7 +263,7 @@
         },
         "budget": {
           "type": "object",
-          "description": "A spend budget counted from what Google billed: daily or per session bytes, and whether to refuse or warn.",
+          "description": "An atomic spend budget counted from what Google billed plus pending reservations: daily or per session bytes, and whether to refuse or warn.",
           "properties": {
             "daily": {
               "type": [
@@ -281,7 +292,7 @@
           "type": "number",
           "exclusiveMinimum": 0,
           "default": 6.25,
-          "description": "The on-demand price per TiB scanned, for the cost a call reports; Google's list price is 6.25."
+          "description": "The on-demand list-price estimate per TiB scanned for reported costUsd; Google's list price is 6.25 per TiB (checked 23 December 2026), and the invoice is authoritative."
         },
         "maxRows": {
           "type": "integer",
@@ -443,6 +454,7 @@
       "table": {
         "class": "read",
         "accounts": "optional",
+        "effect": "ask",
         "operations": [
           "bigquery.tables.get",
           "bigquery.tabledata.list",
@@ -453,6 +465,7 @@
       "search": {
         "class": "read",
         "accounts": "optional",
+        "effect": "ask",
         "operations": [
           "bigquery.jobs.query",
           "bigquery.datasets.list",
@@ -469,6 +482,7 @@
       "query": {
         "class": "read",
         "accounts": "optional",
+        "effect": "ask",
         "operations": [
           "bigquery.jobs.query",
           "bigquery.jobs.insert",
@@ -496,6 +510,7 @@
       "profile": {
         "class": "read",
         "accounts": "optional",
+        "effect": "ask",
         "operations": [
           "bigquery.jobs.query",
           "bigquery.jobs.insert",
@@ -512,6 +527,7 @@
       "saved_read": {
         "class": "read",
         "accounts": "optional",
+        "effect": "ask",
         "operations": [
           "bigquery.jobs.query",
           "bigquery.jobs.getQueryResults",
@@ -532,6 +548,7 @@
       "query_read": {
         "class": "read",
         "accounts": "optional",
+        "effect": "ask",
         "operations": [
           "bigquery.jobs.cancel",
           "bigquery.jobs.get",
@@ -607,6 +624,7 @@
         "class": "write",
         "accounts": "optional",
         "commits": "plan_write",
+        "effect": "ask",
         "operations": [
           "bigquery.jobs.insert"
         ]
@@ -615,6 +633,7 @@
         "class": "export",
         "accounts": "optional",
         "commits": "plan_export",
+        "effect": "ask",
         "operations": [
           "bigquery.jobs.insert"
         ]
@@ -623,6 +642,7 @@
         "class": "share",
         "accounts": "optional",
         "commits": "plan_share",
+        "effect": "ask",
         "operations": [
           "bigquery.jobs.insert"
         ]
@@ -631,6 +651,7 @@
         "class": "delete",
         "accounts": "optional",
         "commits": "plan_delete",
+        "effect": "ask",
         "operations": [
           "bigquery.jobs.insert"
         ]
@@ -639,6 +660,7 @@
         "class": "admin",
         "accounts": "optional",
         "commits": "plan_admin",
+        "effect": "ask",
         "operations": [
           "bigquery.jobs.insert"
         ]
@@ -669,6 +691,7 @@
         "class": "write",
         "accounts": "optional",
         "commits": "plan_cancel",
+        "effect": "ask",
         "operations": [
           "bigquery.jobs.cancel",
           "bigquery.jobs.get"
@@ -681,7 +704,8 @@
         "operations": [
           "bigquery.jobs.getQueryResults",
           "bigquery.jobs.get"
-        ]
+        ],
+        "effect": "ask"
       },
       "revoke": {
         "class": "write",
@@ -695,6 +719,7 @@
         "id": "bigquery.jobs",
         "kind": "events",
         "reads": "x-bigquery/job",
+        "category": "work",
         "method": "events_list",
         "input": {
           "source": "jobs"
@@ -710,7 +735,7 @@
           "keys": [
             "projects"
           ],
-          "describe": "Which projects' jobs to read; only jobs this account started are listed."
+          "describe": "An exact array of project ids to read; only jobs this account started are listed. Under whole-source consent an absent scope reads the account's billingProject."
         },
         "cadence": {
           "suggestMinutes": 5
@@ -731,6 +756,7 @@
         "id": "bigquery.saved",
         "kind": "snapshot",
         "output": "table",
+        "category": "work",
         "method": "saved_read",
         "input": {
           "source": "saved"
@@ -749,9 +775,13 @@
         ],
         "scope": {
           "keys": [
-            "queries"
+            {
+              "key": "queries",
+              "kind": "set",
+              "describe": "The saved query names this read may run; each read names one of them in params.name, and saved_list shows each option with its SQL and estimate."
+            }
           ],
-          "describe": "Which of the saved queries this read may run; each is shown with its SQL and its estimate.",
+          "describe": "Which configured saved queries this read may run; every selected name must exist in the plugin savedQueries option and params.name must be one of them.",
           "suggest": {
             "method": "saved_list",
             "operations": [
@@ -759,15 +789,22 @@
             ]
           }
         },
+        "params": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 64,
+            "required": true,
+            "describe": "The saved query name to run, one the confirmed queries scope names; the host must verify capability bigquery.saved.name for this exact name, account, scope and destination.",
+            "binding": {
+              "kind": "authority",
+              "capability": "bigquery.saved.name"
+            }
+          }
+        },
         "private": true,
         "cost": {
-          "class": "billed",
-          "units": [
-            {
-              "per": "tib",
-              "usd": 6.25
-            }
-          ]
+          "class": "metered"
         },
         "maxBytes": 262144
       },
@@ -775,6 +812,7 @@
         "id": "bigquery.query",
         "kind": "snapshot",
         "output": "table",
+        "category": "work",
         "method": "query_read",
         "input": {
           "source": "query"
@@ -793,42 +831,78 @@
           "bigquery.tabledata.list",
           "bigquery.tables.get"
         ],
+        "scope": {
+          "keys": [
+            {
+              "key": "sql",
+              "kind": "opaque",
+              "describe": "The exact GoogleSQL text, preserved byte for byte with its whitespace, comments and line breaks; any different statement is refused."
+            },
+            {
+              "key": "project",
+              "kind": "scalar",
+              "describe": "The exact Google Cloud project id the query job runs in and bills to."
+            },
+            {
+              "key": "location",
+              "kind": "scalar",
+              "describe": "The exact BigQuery location the query job runs in."
+            }
+          ],
+          "describe": "The exact SQL text, project and location of one query read; every key is required and any different value is refused before a provider call."
+        },
+        "private": true,
+        "cost": {
+          "class": "metered"
+        },
+        "maxBytes": 262144,
         "params": {
           "sql": {
             "type": "string",
             "minLength": 1,
             "maxLength": 1048576,
             "required": true,
-            "describe": "One GoogleSQL statement that reads: SELECT or ASSERT. It is dry-run first, and a statement that is not a read is refused."
+            "describe": "One GoogleSQL statement that reads: SELECT or ASSERT. It is dry-run first, a statement that is not a read is refused, and it must equal the confirmed sql scope exactly.",
+            "binding": {
+              "kind": "scope",
+              "key": "sql"
+            }
           },
           "project": {
             "type": "string",
+            "minLength": 1,
             "maxLength": 128,
-            "describe": "The project the query job runs in and bills to; the account's billingProject when omitted."
+            "required": true,
+            "describe": "The exact project the query job runs in and bills to; it is required even when the account sets billingProject for other methods, and must equal the confirmed project scope.",
+            "binding": {
+              "kind": "scope",
+              "key": "project"
+            }
           },
           "location": {
             "type": "string",
+            "minLength": 1,
             "maxLength": 64,
-            "describe": "The BigQuery location, such as US or EU; BigQuery chooses when omitted."
-          }
-        },
-        "private": false,
-        "cost": {
-          "class": "billed",
-          "units": [
-            {
-              "per": "tib",
-              "usd": 6.25
+            "required": true,
+            "describe": "The exact BigQuery location, such as US or EU; it is required even when the account sets location for other methods, and must equal the confirmed location scope.",
+            "binding": {
+              "kind": "scope",
+              "key": "location"
             }
-          ]
-        },
-        "maxBytes": 262144
+          }
+        }
       }
     ],
     "actions": [
       {
         "id": "bigquery.write",
-        "effect": "irreversible",
+        "title": "Write to BigQuery",
+        "description": "Plan then run GoogleSQL that writes data or changes schema in BigQuery.",
+        "reversible": false,
+        "effects": [
+          "spend",
+          "irreversible"
+        ],
         "preview": "plan_write",
         "commit": "write",
         "input": {
@@ -913,6 +987,29 @@
             "statementType": {
               "type": "string"
             },
+            "sql": {
+              "type": "string"
+            },
+            "params": {
+              "title": "Query parameters",
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                {
+                  "type": "array",
+                  "maxItems": 1000,
+                  "items": {}
+                }
+              ]
+            },
+            "project": {
+              "type": "string"
+            },
+            "location": {
+              "type": "string"
+            },
             "targets": {
               "type": "array",
               "items": {
@@ -923,6 +1020,58 @@
               "type": "array",
               "items": {
                 "type": "string"
+              }
+            },
+            "exportUri": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            },
+            "exportUris": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "grants": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "GRANT",
+                      "REVOKE"
+                    ]
+                  },
+                  "roles": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "members": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "action",
+                  "roles",
+                  "members"
+                ],
+                "additionalProperties": false
               }
             },
             "bytes": {
@@ -936,6 +1085,34 @@
             },
             "capBytes": {
               "type": "number"
+            },
+            "budget": {
+              "type": "object",
+              "properties": {
+                "capBytes": {
+                  "type": "number"
+                },
+                "remainingBytes": {
+                  "type": "number"
+                },
+                "daily": {
+                  "type": "number"
+                },
+                "session": {
+                  "type": "number"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "refuse",
+                    "warn"
+                  ]
+                }
+              },
+              "required": [
+                "capBytes"
+              ],
+              "additionalProperties": false
             },
             "bound": {
               "type": "string"
@@ -972,6 +1149,9 @@
             "costUsd": {
               "type": "number"
             },
+            "costBasis": {
+              "type": "string"
+            },
             "cacheHit": {
               "type": "boolean"
             },
@@ -990,7 +1170,13 @@
       },
       {
         "id": "bigquery.export",
-        "effect": "irreversible",
+        "title": "Export data from BigQuery",
+        "description": "Plan then run a statement that exports data or copies a table out of the account's datasets.",
+        "reversible": false,
+        "effects": [
+          "spend",
+          "irreversible"
+        ],
         "preview": "plan_export",
         "commit": "export",
         "input": {
@@ -1075,6 +1261,29 @@
             "statementType": {
               "type": "string"
             },
+            "sql": {
+              "type": "string"
+            },
+            "params": {
+              "title": "Query parameters",
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                {
+                  "type": "array",
+                  "maxItems": 1000,
+                  "items": {}
+                }
+              ]
+            },
+            "project": {
+              "type": "string"
+            },
+            "location": {
+              "type": "string"
+            },
             "targets": {
               "type": "array",
               "items": {
@@ -1085,6 +1294,58 @@
               "type": "array",
               "items": {
                 "type": "string"
+              }
+            },
+            "exportUri": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            },
+            "exportUris": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "grants": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "GRANT",
+                      "REVOKE"
+                    ]
+                  },
+                  "roles": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "members": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "action",
+                  "roles",
+                  "members"
+                ],
+                "additionalProperties": false
               }
             },
             "bytes": {
@@ -1098,6 +1359,34 @@
             },
             "capBytes": {
               "type": "number"
+            },
+            "budget": {
+              "type": "object",
+              "properties": {
+                "capBytes": {
+                  "type": "number"
+                },
+                "remainingBytes": {
+                  "type": "number"
+                },
+                "daily": {
+                  "type": "number"
+                },
+                "session": {
+                  "type": "number"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "refuse",
+                    "warn"
+                  ]
+                }
+              },
+              "required": [
+                "capBytes"
+              ],
+              "additionalProperties": false
             },
             "bound": {
               "type": "string"
@@ -1134,6 +1423,9 @@
             "costUsd": {
               "type": "number"
             },
+            "costBasis": {
+              "type": "string"
+            },
             "cacheHit": {
               "type": "boolean"
             },
@@ -1152,7 +1444,12 @@
       },
       {
         "id": "bigquery.share",
-        "effect": "irreversible",
+        "title": "Change BigQuery access",
+        "description": "Plan then run a statement that grants or revokes BigQuery access, row policies or authorised views.",
+        "reversible": false,
+        "effects": [
+          "irreversible"
+        ],
         "preview": "plan_share",
         "commit": "share",
         "input": {
@@ -1237,6 +1534,29 @@
             "statementType": {
               "type": "string"
             },
+            "sql": {
+              "type": "string"
+            },
+            "params": {
+              "title": "Query parameters",
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                {
+                  "type": "array",
+                  "maxItems": 1000,
+                  "items": {}
+                }
+              ]
+            },
+            "project": {
+              "type": "string"
+            },
+            "location": {
+              "type": "string"
+            },
             "targets": {
               "type": "array",
               "items": {
@@ -1247,6 +1567,58 @@
               "type": "array",
               "items": {
                 "type": "string"
+              }
+            },
+            "exportUri": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            },
+            "exportUris": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "grants": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "GRANT",
+                      "REVOKE"
+                    ]
+                  },
+                  "roles": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "members": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "action",
+                  "roles",
+                  "members"
+                ],
+                "additionalProperties": false
               }
             },
             "bytes": {
@@ -1260,6 +1632,34 @@
             },
             "capBytes": {
               "type": "number"
+            },
+            "budget": {
+              "type": "object",
+              "properties": {
+                "capBytes": {
+                  "type": "number"
+                },
+                "remainingBytes": {
+                  "type": "number"
+                },
+                "daily": {
+                  "type": "number"
+                },
+                "session": {
+                  "type": "number"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "refuse",
+                    "warn"
+                  ]
+                }
+              },
+              "required": [
+                "capBytes"
+              ],
+              "additionalProperties": false
             },
             "bound": {
               "type": "string"
@@ -1296,6 +1696,9 @@
             "costUsd": {
               "type": "number"
             },
+            "costBasis": {
+              "type": "string"
+            },
             "cacheHit": {
               "type": "boolean"
             },
@@ -1314,7 +1717,13 @@
       },
       {
         "id": "bigquery.delete",
-        "effect": "irreversible",
+        "title": "Delete BigQuery data",
+        "description": "Plan then run a statement that deletes, drops or replaces BigQuery data or schema.",
+        "reversible": false,
+        "effects": [
+          "spend",
+          "irreversible"
+        ],
         "preview": "plan_delete",
         "commit": "delete",
         "input": {
@@ -1399,6 +1808,29 @@
             "statementType": {
               "type": "string"
             },
+            "sql": {
+              "type": "string"
+            },
+            "params": {
+              "title": "Query parameters",
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                {
+                  "type": "array",
+                  "maxItems": 1000,
+                  "items": {}
+                }
+              ]
+            },
+            "project": {
+              "type": "string"
+            },
+            "location": {
+              "type": "string"
+            },
             "targets": {
               "type": "array",
               "items": {
@@ -1409,6 +1841,58 @@
               "type": "array",
               "items": {
                 "type": "string"
+              }
+            },
+            "exportUri": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            },
+            "exportUris": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "grants": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "GRANT",
+                      "REVOKE"
+                    ]
+                  },
+                  "roles": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "members": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "action",
+                  "roles",
+                  "members"
+                ],
+                "additionalProperties": false
               }
             },
             "bytes": {
@@ -1422,6 +1906,34 @@
             },
             "capBytes": {
               "type": "number"
+            },
+            "budget": {
+              "type": "object",
+              "properties": {
+                "capBytes": {
+                  "type": "number"
+                },
+                "remainingBytes": {
+                  "type": "number"
+                },
+                "daily": {
+                  "type": "number"
+                },
+                "session": {
+                  "type": "number"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "refuse",
+                    "warn"
+                  ]
+                }
+              },
+              "required": [
+                "capBytes"
+              ],
+              "additionalProperties": false
             },
             "bound": {
               "type": "string"
@@ -1458,6 +1970,9 @@
             "costUsd": {
               "type": "number"
             },
+            "costBasis": {
+              "type": "string"
+            },
             "cacheHit": {
               "type": "boolean"
             },
@@ -1476,7 +1991,13 @@
       },
       {
         "id": "bigquery.admin",
-        "effect": "irreversible",
+        "title": "Change BigQuery administration",
+        "description": "Plan then run an administrative statement for capacity, reservations, connections or IAM.",
+        "reversible": false,
+        "effects": [
+          "spend",
+          "irreversible"
+        ],
         "preview": "plan_admin",
         "commit": "admin",
         "input": {
@@ -1561,6 +2082,29 @@
             "statementType": {
               "type": "string"
             },
+            "sql": {
+              "type": "string"
+            },
+            "params": {
+              "title": "Query parameters",
+              "anyOf": [
+                {
+                  "type": "object",
+                  "additionalProperties": true
+                },
+                {
+                  "type": "array",
+                  "maxItems": 1000,
+                  "items": {}
+                }
+              ]
+            },
+            "project": {
+              "type": "string"
+            },
+            "location": {
+              "type": "string"
+            },
             "targets": {
               "type": "array",
               "items": {
@@ -1571,6 +2115,58 @@
               "type": "array",
               "items": {
                 "type": "string"
+              }
+            },
+            "exportUri": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              ]
+            },
+            "exportUris": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "grants": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "GRANT",
+                      "REVOKE"
+                    ]
+                  },
+                  "roles": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "members": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "required": [
+                  "action",
+                  "roles",
+                  "members"
+                ],
+                "additionalProperties": false
               }
             },
             "bytes": {
@@ -1584,6 +2180,34 @@
             },
             "capBytes": {
               "type": "number"
+            },
+            "budget": {
+              "type": "object",
+              "properties": {
+                "capBytes": {
+                  "type": "number"
+                },
+                "remainingBytes": {
+                  "type": "number"
+                },
+                "daily": {
+                  "type": "number"
+                },
+                "session": {
+                  "type": "number"
+                },
+                "action": {
+                  "type": "string",
+                  "enum": [
+                    "refuse",
+                    "warn"
+                  ]
+                }
+              },
+              "required": [
+                "capBytes"
+              ],
+              "additionalProperties": false
             },
             "bound": {
               "type": "string"
@@ -1620,6 +2244,9 @@
             "costUsd": {
               "type": "number"
             },
+            "costBasis": {
+              "type": "string"
+            },
             "cacheHit": {
               "type": "boolean"
             },
@@ -1638,7 +2265,12 @@
       },
       {
         "id": "bigquery.cancel",
-        "effect": "irreversible",
+        "title": "Cancel a BigQuery job",
+        "description": "Plan then cancel one job this plugin started for the selected account.",
+        "reversible": false,
+        "effects": [
+          "irreversible"
+        ],
         "preview": "plan_cancel",
         "commit": "cancel",
         "input": {
@@ -1706,12 +2338,33 @@
             "job",
             "trust"
           ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "title": "Cancel result"
+        },
+        "appliesTo": {
+          "sources": [
+            "bigquery.jobs"
+          ],
+          "events": [
+            {
+              "kind": "x-bigquery/job",
+              "input": {
+                "project": "ids.projectId",
+                "jobId": "ids.jobId",
+                "location": "ids.location"
+              }
+            }
+          ]
         }
       },
       {
         "id": "bigquery.save",
-        "effect": "local",
+        "title": "Save query results to a file",
+        "description": "Plan then write a finished query job's rows to a local CSV, JSONL or Parquet file.",
+        "reversible": false,
+        "effects": [
+          "local"
+        ],
         "preview": "plan_save",
         "commit": "save",
         "input": {
@@ -1817,12 +2470,33 @@
             "path",
             "trust"
           ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "title": "Save result"
+        },
+        "appliesTo": {
+          "sources": [
+            "bigquery.jobs"
+          ],
+          "events": [
+            {
+              "kind": "x-bigquery/job",
+              "input": {
+                "project": "ids.projectId",
+                "jobId": "ids.jobId",
+                "location": "ids.location"
+              }
+            }
+          ]
         }
       },
       {
         "id": "bigquery.revoke",
-        "effect": "local",
+        "title": "Revoke a BigQuery sign-in",
+        "description": "Plan then clear the selected account's local BigQuery sign-in state.",
+        "reversible": false,
+        "effects": [
+          "local"
+        ],
         "preview": "plan_revoke",
         "commit": "revoke",
         "input": {
@@ -1847,7 +2521,8 @@
             "account",
             "revoked"
           ],
-          "additionalProperties": false
+          "additionalProperties": false,
+          "title": "Revoke result"
         }
       }
     ],
@@ -1857,10 +2532,10 @@
   },
   "devDependencies": {
     "@biomejs/biome": "2.3.6",
-    "@opencode/plugin": "2.6.4",
-    "@opencode/sdk": "2.6.4",
+    "@opencode/plugin": "2.6.7",
+    "@opencode/sdk": "2.6.7",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.1",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vitest": "5.0.5",

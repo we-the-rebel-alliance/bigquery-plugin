@@ -18,13 +18,15 @@ import { BigQueryError } from "../domain/errors.js";
 import { requireWrite } from "../domain/levels.js";
 import type { PlannedChange, PlannedRead, PlannedStatement } from "../domain/plans.js";
 import { asCallError } from "../guards/callerrors.js";
-import { capAndBudget, usdFor } from "../guards/cost.js";
+import { COST_BASIS, reserveAndCap, usdFor, type Warning } from "../guards/cost.js";
 import { failureFor } from "../guards/jobfail.js";
-import { type PreparedRead, prepareRead, type ReadRun, readContext, runRead } from "../guards/read.js";
+import { dropExpansionCaches, type PreparedRead, prepareRead, type ReadRun, readContext, runRead } from "../guards/read.js";
 import { sessionHash } from "../guards/session.js";
+import { markUncertain, pendingWarning, provenNotDispatched, releaseReservation, settleFinishedJob, unsettledWarning } from "../guards/settle.js";
 import type { HandlerContext } from "../handlers/context.js";
 import type { JobStatus, RunRequest } from "../ports.js";
 import { assertTargetsFenced, type Classification, checkTargets, classify, hasFence } from "./plan.js";
+import { referenceTargets, referenceVersions, sameReferenceVersions } from "./references.js";
 import { type ScriptStatementInput, sameScript, scriptStatements } from "./scripts.js";
 import { statementSources, statementTarget } from "./statement-target.js";
 import { changeTargets, sameTargets, type Target, targetsOf, unionTargets } from "./statistics.js";
@@ -42,10 +44,12 @@ export interface CommitAnswer {
   readonly bytesProcessed?: number;
   readonly bytesBilled?: number;
   readonly costUsd?: number;
+  readonly costBasis?: string;
   readonly cacheHit?: boolean;
   readonly affectedRows?: number;
   readonly ddlOperation?: string;
   readonly next?: string;
+  readonly warnings?: readonly Warning[];
   readonly trust: "untrusted";
 }
 
@@ -54,12 +58,21 @@ export async function commitChange(category: Category, plan: PlannedChange, cont
   if (plan.category !== category) {
     throw new BigQueryError("PLAN_CHANGED", `The plan is a ${plan.category} plan, and ${COMMITTER[category]} commits ${category} plans`, "Plan the change again with its own planner, then commit with the method it names.");
   }
+  if (plan.statement.capBytes > context.options.maxBytesCeiling) {
+    throw new BigQueryError(
+      "COST_CAP",
+      `The plan's cap of ${plan.statement.capBytes} bytes is above the current maxBytesCeiling of ${context.options.maxBytesCeiling} bytes`,
+      "Plan again, so the person sees the new cap after the ceiling was lowered.",
+    );
+  }
   // No commit at the read level, whatever the config says: the decision is Google's grant through the auth port.
   const level = await context.ports.auth.level(context.account, context.signal);
   requireWrite(level, context.account);
 
   const statement = plan.statement;
   const rc = readContext({ ports: context.ports, options: context.options, account: context.account, sessionID: context.sessionID, signal: context.signal, via: COMMITTER[category] });
+  // A view or routine may have changed since the plan; never let the expansion cache answer the fresh dry run.
+  dropExpansionCaches(context.ports);
   const prepared = await prepareRead(
     rc,
     {
@@ -74,6 +87,7 @@ export async function commitChange(category: Category, plan: PlannedChange, cont
   const statistics = prepared.statistics;
   const wholeTargets = targetsOf(statistics, prepared.statementType, statistics.referencedTables ?? []);
   let freshTargets: Target[];
+  let freshReferences: Target[];
   if (prepared.statementType === "SCRIPT") {
     if (plan.script === undefined) {
       throw new BigQueryError("PLAN_CHANGED", "The plan has no record of the script's statements, so the commit cannot re-check them", "Plan again and show the person the new preview.");
@@ -114,6 +128,7 @@ export async function commitChange(category: Category, plan: PlannedChange, cont
       throw new BigQueryError("PLAN_CHANGED", "The script's statements changed since the plan was made", "Plan again and show the person the new preview.");
     }
     freshTargets = unionTargets(wholeTargets, ...freshScript.map((entry) => entry.targets));
+    freshReferences = referenceTargets(prepared, freshScript);
   } else {
     const sources = statementSources(statement.sql, prepared.statementType, prepared.project);
     if (sources.required && sources.targets.length === 0 && hasFence(rc.settings.fence)) {
@@ -125,6 +140,7 @@ export async function commitChange(category: Category, plan: PlannedChange, cont
     }
     freshTargets = changeTargets(wholeTargets, statementTarget(statement.sql, prepared.project), sources.targets);
     checkTargets(rc.settings.fence, prepared.statementType, freshTargets, "statement");
+    freshReferences = referenceTargets(prepared);
   }
   let classification: Classification;
   try {
@@ -139,32 +155,31 @@ export async function commitChange(category: Category, plan: PlannedChange, cont
     }
     throw error;
   }
-  const drift = changed(category, statement, prepared, classification, freshTargets);
+  const drift = changed(category, statement, prepared, classification, freshTargets, freshReferences, referenceVersions(prepared));
   if (drift !== undefined) throw new BigQueryError("PLAN_CHANGED", drift, "Plan again and show the person the new preview.");
 
   // The preview's promise, checked again: the estimate must still fit the plan's cap.
   if (prepared.bytes > statement.capBytes) {
     throw new BigQueryError("COST_CAP", `The estimate is now ${prepared.bytes} bytes and the plan's cap is ${statement.capBytes} bytes`, "Plan again, so the person sees the new estimate and cap.");
   }
-  // A cap that cannot bound the statement is bounded by the time limit and the budget; re-read the ledger so a budget
-  // spent between plan and commit still refuses (design §6.2 item 4).
-  if (!statement.capEnforceable && context.options.budget !== undefined) {
-    const budget = await capAndBudget({
-      options: context.options,
-      ports: context.ports,
-      account: context.account,
-      session: sessionHash(context.sessionID),
-      now: context.ports.clock.now(),
-      estimateBytes: prepared.bytes,
-      requested: statement.capBytes,
-    });
-    if (budget.capBytes < statement.capBytes) {
-      throw new BigQueryError("BUDGET_REACHED", `The budget no longer leaves the plan's cap of ${statement.capBytes} bytes; it leaves ${budget.capBytes}`, "Wait for the budget to reset, or ask the person to raise the budget option.");
-    }
-  }
-
+  // The budget and current ceiling are checked again and reserved atomically before dispatch, so a spent budget, a
+  // lowered ceiling or a concurrent call can never run past the plan's bound.
   const jobId = `oc_${context.ports.clock.uuid()}`;
   const session = sessionHash(context.sessionID);
+  const reserved = await reserveAndCap({
+    options: context.options,
+    ports: context.ports,
+    account: context.account,
+    project: prepared.project,
+    location: prepared.location,
+    jobId,
+    via: COMMITTER[category],
+    session,
+    now: context.ports.clock.now(),
+    estimateBytes: prepared.bytes,
+    requested: statement.capBytes,
+    exactCap: true,
+  });
   const labels = { oc_plugin: "bigquery-plugin", oc_tool: labelOf(COMMITTER[category]), oc_session: session };
   const request: RunRequest = {
     account: context.account,
@@ -175,35 +190,91 @@ export async function commitChange(category: Category, plan: PlannedChange, cont
     location: prepared.location,
     useQueryCache: false,
     jobId,
-    maximumBytesBilled: statement.capBytes,
+    maximumBytesBilled: reserved.capBytes,
     jobTimeoutMs: statement.jobTimeoutSeconds * 1000,
     labels,
+  };
+  const settleBase = {
+    ports: context.ports,
+    options: context.options,
+    account: context.account,
+    session,
+    jobId,
+    project: prepared.project,
+    location: prepared.location,
+    via: COMMITTER[category],
+    capBytes: reserved.capBytes,
   };
 
   let status: JobStatus;
   try {
     status = await context.ports.bigquery.run(request, context.signal);
   } catch (error) {
-    const failure = asCallError(error, "The change job did not start");
-    // A stopped call: the job may have been created, so the answer does not claim a state.
-    if (failure.code === "CANCELLED") throw new BigQueryError("CANCELLED", `The commit was stopped; the change may or may not have been applied (job ${jobId})`, `Check jobs before planning the change again.`);
-    // A 5xx or a transport failure may have created the job (design §8): the change is never sent twice.
-    if (failure.code === "UNAVAILABLE") throw new BigQueryError("UNAVAILABLE", `The request did not answer, so the change job may have started (job ${jobId})`, `Check jobs for ${jobId} before planning the change again.`);
-    throw failure;
+    const failure = asCallError(error, "The change request did not answer");
+    if (provenNotDispatched(failure.code)) {
+      const ledgerFailure = await releaseReservation({ ...settleBase, reason: `dispatch refused: ${failure.code}` });
+      if (ledgerFailure !== undefined) {
+        throw new BigQueryError("LEDGER_UNAVAILABLE", `The change was refused (${failure.code}), and ${ledgerFailure}`, "Fix the spend ledger folder permissions or disk space, check jobs and reconcile the ledger before another paid call.");
+      }
+      throw failure;
+    }
+    const ledgerFailure = await markUncertain({ ...settleBase, reason: `dispatch outcome uncertain: ${failure.code}` });
+    const detail = `${failure.detail}; the change job may have started and billed, so its outcome is uncertain (job ${jobId})${ledgerFailure !== undefined ? `; ${ledgerFailure}` : ""}`;
+    const next = `Check jobs for ${jobId} before planning the change again; do not retry automatically.`;
+    if (failure.code === "CANCELLED") throw new BigQueryError("CANCELLED", detail, next);
+    throw new BigQueryError("UNAVAILABLE", detail, next);
   }
 
   const deadline = context.ports.clock.now() + statement.jobTimeoutSeconds * 1000 + WAIT_MARGIN_MS;
-  status = await awaitJob(context, status, deadline);
+  const started = status;
+  try {
+    status = await awaitJob(context, status, deadline);
+  } catch (error) {
+    const failure = asCallError(error, "The change job's final state could not be read");
+    const trackedJobId = started.ref.jobId || jobId;
+    const ledgerFailure = await markUncertain({
+      ...settleBase,
+      jobId: trackedJobId,
+      project: started.ref.projectId || prepared.project,
+      location: started.ref.location ?? prepared.location,
+      reason: `final state uncertain: ${failure.code}`,
+    });
+    const detail = `${failure.detail}; the change job may have finished and billed, so its outcome is uncertain (job ${trackedJobId})${ledgerFailure !== undefined ? `; ${ledgerFailure}` : ""}`;
+    const next = `Check jobs for ${trackedJobId} before planning the change again; do not retry automatically.`;
+    if (failure.code === "CANCELLED") throw new BigQueryError("CANCELLED", detail, next);
+    throw new BigQueryError("UNAVAILABLE", detail, next);
+  }
   const job = { project: status.ref.projectId, jobId: status.ref.jobId, location: status.ref.location ?? prepared.location };
-  await record(context, { status, location: statement.location, via: COMMITTER[category], session });
 
   if (status.state !== "DONE") {
-    return { state: "running", category, job, ...costOf(status, context), next: jobNext(job), trust: "untrusted" };
+    return {
+      state: "running",
+      category,
+      job,
+      ...costOf(status, context),
+      next: jobNext(job),
+      warnings: [...reserved.warnings, pendingWarning()],
+      trust: "untrusted",
+    };
   }
+  const outcome = await settleFinishedJob({ ...settleBase, jobId: job.jobId, status });
+  if (outcome.kind === "not-done") throw new BigQueryError("UNAVAILABLE", `The change job ${job.jobId} did not report a final state`, "Check jobs for the job id; do not retry automatically.");
+  if (outcome.kind === "uncertain") {
+    throw new BigQueryError(
+      "USAGE_UNCERTAIN",
+      `The change job finished but its measured usage could not be settled, so its cost is uncertain, because ${outcome.reason} (job ${job.jobId})${outcome.ledgerFailure !== undefined ? `; ${outcome.ledgerFailure}` : ""}`,
+      `Check jobs for ${job.jobId} and reconcile the spend ledger before planning the change again; do not retry automatically.`,
+    );
+  }
+  const warnings = [...reserved.warnings, ...(outcome.ledgerFailure !== undefined ? [unsettledWarning(outcome.ledgerFailure)] : [])];
   const failure = failureFor(status);
   if (failure !== undefined) {
-    const billed = status.totalBytesBilled ?? 0;
-    throw new BigQueryError(failure.code, `${failure.detail}${billed > 0 ? `, and ${billed} bytes were billed` : ""}`, failure.next);
+    const billed = outcome.measurement.bytesBilled;
+    throw new BigQueryError(
+      failure.code,
+      `${failure.detail}${billed > 0 ? `, and ${billed} bytes were billed` : ""}${outcome.ledgerFailure !== undefined ? `; ${outcome.ledgerFailure}` : ""}`,
+      failure.next,
+    );
   }
   if (status.statementType !== undefined && status.statementType !== statement.statementType) {
     throw new BigQueryError("CLASSIFICATION_DRIFT", `The job ran as ${status.statementType}, and the plan was made for ${statement.statementType}`, "jobs shows what ran; report it.");
@@ -216,7 +287,12 @@ export async function commitChange(category: Category, plan: PlannedChange, cont
     job,
     ...(Number.isFinite(affected) ? { affectedRows: affected } : {}),
     ...(status.ddlOperationPerformed !== undefined ? { ddlOperation: status.ddlOperationPerformed } : {}),
-    ...costOf(status, context),
+    ...(outcome.measurement.bytesProcessed !== undefined ? { bytesProcessed: outcome.measurement.bytesProcessed } : {}),
+    bytesBilled: outcome.measurement.bytesBilled,
+    costUsd: outcome.usd,
+    costBasis: COST_BASIS,
+    cacheHit: outcome.measurement.cacheHit,
+    ...(warnings.length > 0 ? { warnings } : {}),
     trust: "untrusted",
   };
 }
@@ -231,7 +307,15 @@ export async function runPlannedRead(plan: PlannedRead, context: HandlerContext)
     throw new BigQueryError("CAP_NOT_ENFORCEABLE", "This account refuses reads the byte cap cannot bound", "Narrow the query to native tables without row access policies, or ask the person to set uncappedReads to ask.");
   }
   const statement = plan.statement;
+  if (statement.capBytes > context.options.maxBytesCeiling) {
+    throw new BigQueryError(
+      "COST_CAP",
+      `The plan's cap of ${statement.capBytes} bytes is above the current maxBytesCeiling of ${context.options.maxBytesCeiling} bytes`,
+      "Plan again, so the person sees the new cap after the ceiling was lowered.",
+    );
+  }
   const rc = readContext({ ports: context.ports, options: context.options, account: context.account, sessionID: context.sessionID, signal: context.signal, via: "run_query" });
+  dropExpansionCaches(context.ports);
   const prepared = await prepareRead(
     rc,
     {
@@ -249,8 +333,15 @@ export async function runPlannedRead(plan: PlannedRead, context: HandlerContext)
   if (prepared.kind !== "read" || prepared.effects.length > 0) {
     throw new BigQueryError("PLAN_CHANGED", "The statement is no longer a side-effect-free read", "Plan again and show the person the new preview.");
   }
-  if (prepared.location !== statement.location) {
-    throw new BigQueryError("PLAN_CHANGED", "The statement's location changed since the plan was made", "Plan again and show the person the new preview.");
+  if (prepared.project !== statement.project || prepared.location !== statement.location) {
+    throw new BigQueryError("PLAN_CHANGED", "The statement's project or location changed since the plan was made", "Plan again and show the person the new preview.");
+  }
+  const freshReferences = referenceTargets(prepared);
+  if (!sameTargets(freshReferences, statement.references)) {
+    throw new BigQueryError("PLAN_CHANGED", "The statement's referenced objects changed since the plan was made", "Plan again and show the person the new preview.");
+  }
+  if (!sameReferenceVersions(statement.referenceVersions, referenceVersions(prepared))) {
+    throw new BigQueryError("PLAN_CHANGED", "A referenced view, materialized view or routine changed since the plan was made", "Plan again and show the person the new preview.");
   }
   if (prepared.bytes > statement.estimateBytes * 1.1) {
     throw new BigQueryError("PLAN_CHANGED", "The statement's estimate grew more than 10 percent since the plan was made", "Plan again and show the person the new preview.");
@@ -259,6 +350,7 @@ export async function runPlannedRead(plan: PlannedRead, context: HandlerContext)
     maxRows: context.options.maxRows,
     waitSeconds: 30,
     maxBytes: statement.capBytes,
+    exactCap: true,
     timeoutSeconds: Math.min(statement.jobTimeoutSeconds, context.options.uncappedTimeoutSeconds),
   });
   return queryResult(run);
@@ -275,6 +367,7 @@ export interface ReadRunAnswer {
   readonly bytesProcessed?: number;
   readonly bytesBilled?: number;
   readonly costUsd?: number;
+  readonly costBasis?: string;
   readonly cacheHit?: boolean;
   readonly job?: { readonly project: string; readonly jobId: string; readonly location: string };
   readonly next?: string;
@@ -284,14 +377,19 @@ export interface ReadRunAnswer {
 
 /** One finished or running read, as every query-shaped method answers. Exported for `query` and the sources. */
 export function queryResult(run: ReadRun): ReadRunAnswer {
-  const costFields = { bytesProcessed: run.bytesProcessed, bytesBilled: run.bytesBilled, costUsd: run.usd, cacheHit: run.cacheHit };
+  const costFields = {
+    ...(run.bytesProcessed !== undefined ? { bytesProcessed: run.bytesProcessed } : {}),
+    ...(run.bytesBilled !== undefined ? { bytesBilled: run.bytesBilled } : {}),
+    ...(run.usd !== undefined ? { costUsd: run.usd, costBasis: COST_BASIS } : {}),
+    ...(run.cacheHit !== undefined ? { cacheHit: run.cacheHit } : {}),
+  };
   if (run.state === "failed") {
-    const billed = run.bytesBilled > 0 ? `, and ${run.bytesBilled} bytes were billed` : "";
+    const billed = run.bytesBilled !== undefined && run.bytesBilled > 0 ? `, and ${run.bytesBilled} bytes were billed` : "";
     throw new BigQueryError(run.failure!.code, `${run.failure!.detail}${billed}`, run.failure!.next ?? "Check the SQL and run it again.");
   }
   if (run.state === "running") return { state: "running", job: run.job, ...costFields, next: jobNext(run.job), trust: "untrusted" };
   const saved = run.inline === false;
-  const more = run.truncated?.rows === true || run.truncated?.bytes === true;
+  const more = run.truncated?.rows === true || run.truncated?.cells === true || run.truncated?.bytes === true;
   return {
     state: "done",
     columns: [...(run.columns ?? [])],
@@ -313,10 +411,21 @@ export function saveNext(job: { readonly project: string; readonly jobId: string
 }
 
 /** Whether two plans differ in a way design §5.2 calls `PLAN_CHANGED`. */
-function changed(category: Category, statement: PlannedStatement, prepared: PreparedRead, classification: Classification, freshTargets: readonly Target[]): string | undefined {
+function changed(
+  category: Category,
+  statement: PlannedStatement,
+  prepared: PreparedRead,
+  classification: Classification,
+  freshTargets: readonly Target[],
+  freshReferences: readonly Target[],
+  freshVersions: readonly PlannedStatement["referenceVersions"][number][],
+): string | undefined {
   if (classification.category !== category) return `The statement now classifies as ${classification.category}, and the plan was made as ${category}`;
   if (prepared.statementType !== statement.statementType) return `The statement now parses as ${prepared.statementType}, and the plan was made for ${statement.statementType}`;
+  if (prepared.project !== statement.project) return "The statement's project changed since the plan was made";
   if (!sameTargets(freshTargets, statement.targets)) return "The statement's targets changed since the plan was made";
+  if (!sameTargets(freshReferences, statement.references)) return "The statement's referenced objects changed since the plan was made";
+  if (!sameReferenceVersions(statement.referenceVersions, freshVersions)) return "A referenced view, materialized view or routine changed since the plan was made";
   if (prepared.location !== statement.location) return "The statement's location changed since the plan was made";
   if (classification.capEnforceable !== statement.capEnforceable) return "Whether the byte cap bounds the statement changed since the plan was made";
   if (prepared.bytes > statement.estimateBytes * 1.1) return "The statement's estimate grew more than 10 percent since the plan was made";
@@ -339,31 +448,11 @@ async function awaitJob(context: HandlerContext, started: JobStatus, deadline: n
   return status;
 }
 
-/** Record what the job actually billed, by job id, under the cross-process lock (design §6.2 item 4). */
-async function record(context: HandlerContext, input: { status: JobStatus; location: string; via: string; session: string }): Promise<void> {
-  const billed = input.status.totalBytesBilled ?? 0;
-  if (billed <= 0) return;
-  try {
-    await context.ports.ledger.record({
-      at: new Date(input.status.endTime ?? context.ports.clock.now()).toISOString(),
-      account: context.account,
-      project: input.status.ref.projectId,
-      location: input.status.ref.location ?? input.location,
-      jobId: input.status.ref.jobId,
-      bytesBilled: billed,
-      via: input.via,
-      session: input.session,
-    });
-  } catch {
-    // The change already ran and billed; a ledger write that fails must not hide its result.
-  }
-}
-
-function costOf(status: JobStatus, context: HandlerContext): Record<string, number | boolean> {
+function costOf(status: JobStatus, context: HandlerContext): Record<string, number | boolean | string> {
   return {
     ...(status.totalBytesProcessed !== undefined ? { bytesProcessed: status.totalBytesProcessed } : {}),
     ...(status.totalBytesBilled !== undefined ? { bytesBilled: status.totalBytesBilled } : {}),
-    ...(status.totalBytesBilled !== undefined ? { costUsd: usdFor(status.totalBytesBilled, context.options) } : {}),
+    ...(status.totalBytesBilled !== undefined ? { costUsd: usdFor(status.totalBytesBilled, context.options), costBasis: COST_BASIS } : {}),
     ...(status.cacheHit !== undefined ? { cacheHit: status.cacheHit } : {}),
   };
 }

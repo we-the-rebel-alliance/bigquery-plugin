@@ -47,6 +47,7 @@ describe("conformance fixture", () => {
     // Every declared action previews through its planner, commits through its own method, and nudges the bus, so
     // `changed` is a recorded emission.
     const bus = testBus(h.emissions);
+    const savePath = join(tempDir, "results.jsonl");
     const actionCases = [
       { id: "bigquery.write", preview: "plan_write", commit: "write", input: { sql: "CREATE TABLE `alpha-analytics.sales.orders_copy` (order_id INT64, total NUMERIC)" } },
       { id: "bigquery.export", preview: "plan_export", commit: "export", input: { sql: "EXPORT DATA OPTIONS(uri='gs://alpha-analytics-exports/orders-*.csv', format='CSV') AS SELECT order_id FROM `alpha-analytics.sales.orders`" } },
@@ -54,13 +55,20 @@ describe("conformance fixture", () => {
       { id: "bigquery.delete", preview: "plan_delete", commit: "delete", input: { sql: "DELETE FROM `alpha-analytics.sales.orders` WHERE order_id = 1" } },
       { id: "bigquery.admin", preview: "plan_admin", commit: "admin", input: { sql: "CREATE RESERVATION `alpha-analytics.us.daily`", reason: "the conformance recording" } },
       { id: "bigquery.cancel", preview: "plan_cancel", commit: "cancel", input: { jobId: "oc_00000000-0000-4000-8000-000000000001" } },
-      { id: "bigquery.save", preview: "plan_save", commit: "save", input: { jobId: "oc_00000000-0000-4000-8000-000000000001", path: join(tempDir, "results.jsonl"), format: "jsonl", overwrite: true } },
+      { id: "bigquery.save", preview: "plan_save", commit: "save", input: { jobId: "oc_00000000-0000-4000-8000-000000000001", path: savePath, format: "jsonl", overwrite: true } },
       { id: "bigquery.revoke", preview: "plan_revoke", commit: "revoke", input: {} },
     ] as const;
     const actions: Array<Record<string, unknown>> = [];
+    const runs = () => h.google.requests.filter((request) => request.method === "POST" && request.url.endsWith("/jobs") && (request.body as { configuration?: { dryRun?: boolean } } | undefined)?.configuration?.dryRun !== true);
     for (const entry of actionCases) {
+      const before = runs().length;
       const plan = (await h.handlers[entry.preview]!.run(entry.input, testCall("work"))) as Record<string, unknown>;
+      // A preview changes nothing: no non-dry-run job and no local file.
+      expect(runs(), `${entry.id} preview ran a job`).toHaveLength(before);
+      if (entry.id === "bigquery.save") expect(await import("node:fs").then((fs) => fs.existsSync(savePath))).toBe(false);
       const commit = (await h.handlers[entry.commit]!.run({ planId: "recorded" }, testCall("work", { plan, bus }))) as Record<string, unknown>;
+      if (!["bigquery.cancel", "bigquery.save", "bigquery.revoke"].includes(entry.id)) expect(runs(), `${entry.id} commit ran no job`).toHaveLength(before + 1);
+      if (entry.id === "bigquery.save") expect(readFileSync(savePath, "utf8").trim().split("\n")).toHaveLength(2);
       actions.push({
         id: entry.id,
         preview: {
@@ -83,9 +91,13 @@ describe("conformance fixture", () => {
     const status = (await h.handlers.status!.run({}, testCall("default"))) as Record<string, unknown>;
     const probeJobs = (await h.handlers.probe!.run({ source: "jobs" }, testCall("work"))) as Record<string, unknown>;
     const probeSaved = (await h.handlers.probe!.run({ source: "saved" }, testCall("personal"))) as Record<string, unknown>;
-    const snapshot = (await h.handlers.saved_read!.run({ name: "revenue" }, testCall("work"))) as Record<string, unknown>;
+    const snapshot = (await h.handlers.saved_read!.run({ name: "revenue", scope: { queries: ["revenue"] } }, testCall("work"))) as Record<string, unknown>;
     const suggest = (await h.handlers.saved_list!.run({}, testCall("work"))) as Record<string, unknown>;
-    const appQuery = (await h.handlers.query_read!.run({ source: "query", sql: "SELECT order_id, order_date, total FROM `alpha-analytics.sales.orders`" }, testCall("personal"))) as Record<string, unknown>;
+    const appQuerySql = "SELECT order_id, order_date, total FROM `alpha-analytics.sales.orders`";
+    const appQuery = (await h.handlers.query_read!.run(
+      { source: "query", sql: appQuerySql, project: "alpha-analytics", location: "US", scope: { sql: appQuerySql, project: "alpha-analytics", location: "US" } },
+      testCall("personal"),
+    )) as Record<string, unknown>;
     const probeQuery = (await h.handlers.probe!.run({ source: "query" }, testCall("personal"))) as Record<string, unknown>;
 
     const previous = JSON.parse(readFileSync(FIXTURE, "utf8")) as { grants?: unknown };
@@ -137,7 +149,18 @@ describe("conformance fixture", () => {
           plan_cancel: { jobId: "oc_00000000-0000-4000-8000-000000000001" },
           plan_save: { jobId: "oc_00000000-0000-4000-8000-000000000001", path: ".bigquery/results/results.jsonl", format: "jsonl", overwrite: true },
           plan_revoke: {},
+          plan_query: { sql: "SELECT order_id FROM `alpha-analytics.sales.restricted_orders`" },
         },
+        calls: [
+          { method: "write", ask: "denied", expect: { code: "PERMISSION_DENIED" } },
+          { method: "export", ask: "denied", expect: { code: "PERMISSION_DENIED" } },
+          { method: "share", ask: "denied", expect: { code: "PERMISSION_DENIED" } },
+          { method: "delete", ask: "denied", expect: { code: "PERMISSION_DENIED" } },
+          { method: "admin", ask: "denied", expect: { code: "PERMISSION_DENIED" } },
+          { method: "cancel", ask: "denied", expect: { code: "PERMISSION_DENIED" } },
+          { method: "save", ask: "denied", expect: { code: "PERMISSION_DENIED" } },
+          { method: "revoke", ask: "denied", expect: { code: "PERMISSION_DENIED" } },
+        ],
       },
     };
 

@@ -39,7 +39,7 @@ import type { JobStatus, Ports, ResultPage } from "../ports.js"
 import { cacheOf } from "./cache.js"
 import { asCallError } from "./callerrors.js"
 import { type CapVerdict, capVerdict } from "./cap.js"
-import { capAndBudget, usdFor, type Warning } from "./cost.js"
+import { preflightBudget, reserveAndCap, usdFor, type Warning } from "./cost.js"
 import { Expander, type ExpansionResult, MAX_DEPTH, MAX_EXPANDED } from "./expansion.js"
 import { assertFenced, type FenceObject, isFenced } from "./fence.js"
 import { hintsFor } from "./hints.js"
@@ -53,6 +53,7 @@ import { RowPolicyProber, type RowVerdict } from "./rowpolicy.js"
 import { rowGate } from "./rows.js"
 import { sessionHash } from "./session.js"
 import { type AccountSettings, locationOf, projectOf, settingsOf } from "./settings.js"
+import { markUncertain, pendingWarning, provenNotDispatched, releaseReservation, settleFinishedJob, unsettledWarning, withLedgerWarning } from "./settle.js"
 import type { TableFacts } from "./tables.js"
 
 /** What a read needs besides its own input: the ports, the account the register resolved, and the call's session. */
@@ -88,6 +89,8 @@ export interface ReadRequest {
   /** A view or function body's default dataset, for a statement written without one. */
   readonly defaultDataset?: DatasetReference
   readonly useCache?: boolean
+  /** Called with the location the free dry run resolved, before any metadata is read; a refusal throws. */
+  readonly verifyLocation?: (location: string) => void
 }
 
 /** What the guards learned before anything ran. */
@@ -124,14 +127,20 @@ export type PrepareMode = "read" | "inspect"
 /** The name a temporary function is recorded under among a plan's unresolved references. */
 export const TEMPORARY_FUNCTION = "a temporary function"
 
-const lexRefusal = (line: number, column: number, what: string) =>
-  new BigQueryError("SQL_INVALID", `The lexer found ${what} at line ${line}, column ${column}`, "Fix the SQL at that position; table shows the names.")
+const lexRefusal = (line: number, column: number, what: string, mode: PrepareMode) =>
+  new BigQueryError(
+    "SQL_INVALID",
+    `The lexer found ${what} at line ${line}, column ${column}`,
+    mode === "read"
+      ? "Fix the SQL at that position, or plan it with plan_write({ sql }) or plan_query({ sql })."
+      : "Fix the SQL at that position; table shows the names.",
+  )
 
 /** Steps 1–8 of §5.1. Throws the refusal; never returns a statement that has not passed every guard. */
 export async function prepareRead(context: ReadContext, request: ReadRequest, mode: PrepareMode): Promise<PreparedRead> {
   const lexer = createLexer()
   const lexed = lexer.lex(request.sql)
-  if (!lexed.ok) throw lexRefusal(lexed.error.line, lexed.error.column, lexed.error.what)
+  if (!lexed.ok) throw lexRefusal(lexed.error.line, lexed.error.column, lexed.error.what, mode)
   const top = lexer.findings(lexed.tokens)
   if (top.dialectHint === "legacy") {
     throw new BigQueryError("LEGACY_SQL_REFUSED", "The query asks for legacy SQL with a #legacySQL hint", "Rewrite it in GoogleSQL.")
@@ -142,6 +151,16 @@ export async function prepareRead(context: ReadContext, request: ReadRequest, mo
   const location = locationOf(context.settings, request.location)
   const useCache = request.useCache ?? true
   assertWideInformationSchema(context.settings.fence, lexed.tokens)
+  if (mode === "read") {
+    await preflightBudget({
+      options: context.options,
+      ports: context.ports,
+      account: context.account,
+      session: sessionHash(context.sessionID),
+      now: context.ports.clock.now(),
+      ...(request.maxBytes !== undefined ? { requested: request.maxBytes } : {}),
+    })
+  }
 
   let answer: { readonly location: string; readonly statistics?: DryRunStatistics }
   try {
@@ -161,6 +180,7 @@ export async function prepareRead(context: ReadContext, request: ReadRequest, mo
   } catch (error) {
     throw asCallError(error, "The dry run did not answer")
   }
+  request.verifyLocation?.(answer.location)
 
   const statistics = answer.statistics
   if (!statistics || statistics.statementType === undefined) {
@@ -313,6 +333,8 @@ export interface RunInput {
   readonly waitSeconds: number
   /** The plan's cap, for an uncapped-read plan; the call's own `maxBytes` otherwise. */
   readonly maxBytes?: number
+  /** True when the job must carry exactly `maxBytes`, as a committed plan does. */
+  readonly exactCap?: boolean
   /** The job's time limit; the read's own, or the shorter one a cap-unenforceable read gets. */
   readonly timeoutSeconds?: number
   /** The most bytes the rows may take: the account's `maxInlineBytes`, unless a source answer declares its own room. */
@@ -339,43 +361,54 @@ export interface ReadRun {
   /** False when rows were withheld from the model: the policy-tag rule or the account's inline option. */
   readonly inline?: boolean
   readonly warnings: readonly Warning[]
-  readonly bytesBilled: number
-  readonly bytesProcessed: number
-  readonly cacheHit: boolean
-  readonly usd: number
+  readonly bytesBilled?: number
+  readonly bytesProcessed?: number
+  readonly cacheHit?: boolean
+  readonly usd?: number
   readonly failure?: RunFailure
 }
 
-/** Step 9 of §5.1: the cap and budget, the run, the page, the drift check and the ledger. */
+/** Step 9 of §5.1: the atomic reservation, the run, the page, the drift check and measured settlement. */
 export async function runRead(context: ReadContext, prepared: PreparedRead, input: RunInput): Promise<ReadRun> {
   const now = context.ports.clock.now()
   const session = sessionHash(context.sessionID)
-  const budget = await capAndBudget({
+  const jobId = `oc_${context.ports.clock.uuid()}`
+  const budget = await reserveAndCap({
     options: context.options,
     ports: context.ports,
     account: context.account,
+    project: prepared.project,
+    location: prepared.location,
+    jobId,
+    via: context.via,
     session,
     now,
     estimateBytes: prepared.bytes,
     ...(input.maxBytes !== undefined ? { requested: input.maxBytes } : prepared.maxBytes !== undefined ? { requested: prepared.maxBytes } : {}),
+    ...(input.exactCap === true ? { exactCap: true } : {}),
   })
-  if (prepared.bytes > budget.capBytes) {
-    throw new BigQueryError(
-      "COST_CAP",
-      `The estimate is ${prepared.bytes} bytes and the cap is ${budget.capBytes} bytes${budget.remainingBytes !== undefined ? ` (the budget leaves ${budget.remainingBytes})` : ""}`,
-      `Narrow the query, or pass maxBytes up to the account's maxBytesCeiling of ${context.options.maxBytesCeiling} bytes.`,
-    )
-  }
 
   const timeoutSeconds = Math.max(1, Math.min(input.timeoutSeconds ?? context.options.jobTimeoutSeconds, 21_600))
-  const jobId = `oc_${context.ports.clock.uuid()}`
   const labels = { oc_plugin: "bigquery-plugin", oc_tool: labelOf(context.via), oc_session: session }
   const limiter = limiterFor(context.ports.clock, context.account, context.options.maxConcurrentJobs)
+  const settleBase = {
+    ports: context.ports,
+    options: context.options,
+    account: context.account,
+    session,
+    jobId,
+    project: prepared.project,
+    location: prepared.location,
+    via: context.via,
+    capBytes: budget.capBytes,
+  }
 
   let status: JobStatus
+  let attempted = false
   try {
-    status = await limiter.run(context.signal, () =>
-      context.ports.bigquery.run(
+    status = await limiter.run(context.signal, () => {
+      attempted = true
+      return context.ports.bigquery.run(
         {
           account: context.account,
           project: prepared.project,
@@ -390,64 +423,105 @@ export async function runRead(context: ReadContext, prepared: PreparedRead, inpu
           labels,
         },
         context.signal,
-      ),
-    )
+      )
+    })
   } catch (error) {
-    throw asCallError(error, "The query job did not start")
+    const failure = asCallError(error, attempted ? "The query request did not answer" : "The query was stopped before dispatch")
+    if (!attempted || provenNotDispatched(failure.code)) {
+      const ledgerFailure = await releaseReservation({ ...settleBase, reason: `dispatch refused: ${failure.code}` })
+      if (ledgerFailure !== undefined) {
+        throw new BigQueryError(
+          "LEDGER_UNAVAILABLE",
+          `The query was refused (${failure.code}), and ${ledgerFailure}`,
+          "Fix the spend ledger folder permissions or disk space, check jobs and reconcile the ledger before another paid call.",
+        )
+      }
+      throw failure
+    }
+    const ledgerFailure = await markUncertain({ ...settleBase, reason: `dispatch outcome uncertain: ${failure.code}` })
+    const detail = `${failure.detail}; the query job may have started and billed, so its outcome is uncertain (job ${plain(jobId)})${ledgerFailure !== undefined ? `; ${ledgerFailure}` : ""}`
+    const next = `Check jobs for ${plain(jobId)} before running a new query; do not retry automatically.`
+    if (failure.code === "CANCELLED") throw new BigQueryError("CANCELLED", detail, next)
+    throw new BigQueryError("UNAVAILABLE", detail, next)
   }
 
   // A job this process started is remembered by id, so `job` can reuse the text-aware verdict instead of
   // failing closed on every tagged table (review H-1).
   rememberJob(context.ports.clock, context.account, status.ref.jobId, prepared)
 
-  const bytesBilled = status.totalBytesBilled ?? 0
   const job = { project: status.ref.projectId, jobId: status.ref.jobId, location: status.ref.location ?? prepared.location }
-  const record = async (billed: number) => {
-    if (billed <= 0) return
-    try {
-      await context.ports.ledger.record({
-        at: new Date(status.endTime ?? context.ports.clock.now()).toISOString(),
-        account: context.account,
-        project: prepared.project,
-        location: prepared.location,
-        jobId: job.jobId,
-        bytesBilled: billed,
-        via: context.via,
-        session,
-      })
-    } catch {
-      // The query already ran and billed; a ledger write that fails must not hide its result. The next call's budget
-      // check is the loser, by at most this one job.
+  const settledBase = { ...settleBase, jobId: job.jobId }
+
+  const settle = async (current: JobStatus) => {
+    const outcome = await settleFinishedJob({ ...settledBase, status: current })
+    if (outcome.kind === "not-done") return undefined
+    if (outcome.kind === "uncertain") throw uncertainError(job.jobId, outcome.reason, outcome.ledgerFailure)
+    return {
+      warnings: [...budget.warnings, ...(outcome.ledgerFailure !== undefined ? [unsettledWarning(outcome.ledgerFailure)] : [])],
+      bytesBilled: outcome.measurement.bytesBilled,
+      bytesProcessed: outcome.measurement.bytesProcessed ?? prepared.bytes,
+      cacheHit: outcome.measurement.cacheHit,
+      usd: outcome.usd,
     }
   }
 
-  const failure = failureFor(status)
-  if (failure) {
-    await record(bytesBilled)
-    throw failure
-  }
-
-  const base = {
-    job,
-    status,
-    warnings: [...budget.warnings],
-    bytesBilled,
-    bytesProcessed: status.totalBytesProcessed ?? prepared.bytes,
-    cacheHit: status.cacheHit === true,
-    usd: usdFor(bytesBilled, context.options),
+  let settled = await settle(status)
+  if (settled !== undefined) {
+    const failure = failureFor(status)
+    if (failure) throw withLedgerWarning(failure, settled.warnings)
   }
 
   let page: ResultPage | undefined
   try {
     page = await context.ports.bigquery.results(context.account, status.ref, { timeoutMs: Math.max(0, input.waitSeconds) * 1000, maxResults: input.maxRows + 1 }, context.signal)
   } catch (error) {
-    await record(bytesBilled)
-    throw asCallError(error, "The job's results could not be read")
+    if (settled !== undefined) {
+      throw asCallError(error, "The job's results could not be read")
+    }
+    const failure = asCallError(error, "The job's results could not be read")
+    const ledgerFailure = await markUncertain({ ...settledBase, reason: `results outcome uncertain: ${failure.code}` })
+    const detail = `${failure.detail}; the job may still be running or billed, so its outcome is uncertain (job ${plain(job.jobId)})${ledgerFailure !== undefined ? `; ${ledgerFailure}` : ""}`
+    throw new BigQueryError("UNAVAILABLE", detail, `Check jobs for ${plain(job.jobId)} before running a new query; do not retry automatically.`)
   }
+
+  if (settled === undefined && page.complete) {
+    try {
+      status = await context.ports.bigquery.getJob(context.account, status.ref, context.signal)
+    } catch (error) {
+      const failure = asCallError(error, "The job's final state could not be read")
+      const ledgerFailure = await markUncertain({ ...settledBase, reason: `final state uncertain: ${failure.code}` })
+      const detail = `${failure.detail}; the job may have finished and billed, so its outcome is uncertain (job ${plain(job.jobId)})${ledgerFailure !== undefined ? `; ${ledgerFailure}` : ""}`
+      throw new BigQueryError("UNAVAILABLE", detail, `Check jobs for ${plain(job.jobId)} before running a new query; do not retry automatically.`)
+    }
+    settled = await settle(status)
+    if (settled !== undefined) {
+      const failure = failureFor(status)
+      if (failure) throw withLedgerWarning(failure, settled.warnings)
+    }
+  }
+
+  if (settled === undefined) {
+    return {
+      state: "running",
+      job,
+      status,
+      warnings: [...budget.warnings, pendingWarning()],
+    }
+  }
+
+  const base = {
+    job,
+    status,
+    warnings: settled.warnings,
+    bytesBilled: settled.bytesBilled,
+    bytesProcessed: settled.bytesProcessed,
+    cacheHit: settled.cacheHit,
+    usd: settled.usd,
+  }
+
   if (!page.complete) {
     return { state: "running", ...base }
   }
-  await record(bytesBilled)
 
   const drift = driftOf(prepared, status)
   if (drift !== undefined) {
@@ -492,6 +566,14 @@ export async function runRead(context: ReadContext, prepared: PreparedRead, inpu
   }
 }
 
+function uncertainError(jobId: string, reason: string, ledgerFailure?: string): BigQueryError {
+  return new BigQueryError(
+    "USAGE_UNCERTAIN",
+    `The job finished but its measured usage could not be settled, so its cost is uncertain, because ${reason} (job ${plain(jobId)})${ledgerFailure !== undefined ? `; ${ledgerFailure}` : ""}`,
+    `Check jobs for ${plain(jobId)} and reconcile the spend ledger before running a new query; do not retry automatically.`,
+  )
+}
+
 /**
  * The `next` a save-only result answers with: `save` on the job, whose result table is the only copy of the
  * rows. The job and location are validated identifiers; the path is the caller's to choose.
@@ -523,7 +605,7 @@ function driftOf(prepared: PreparedRead, status: JobStatus): string | undefined 
   return `The job referenced ${safeName(fresh[0]!)}, which expansion did not see`
 }
 
-function dropExpansionCaches(ports: Ports): void {
+export function dropExpansionCaches(ports: Ports): void {
   cacheOf<TableInfo>(ports.clock, "expand.tables", 60_000, Date.now).clear()
   cacheOf<RoutineInfo>(ports.clock, "expand.routines", 60_000, Date.now).clear()
 }

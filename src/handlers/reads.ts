@@ -13,6 +13,7 @@ import { BigQueryError } from "../domain/errors.js";
 import type { RoutineInfo, SchemaField, TableInfo, TableReference } from "../domain/google.js";
 import { column, path } from "../domain/identifiers.js";
 import { cacheOf } from "../guards/cache.js";
+import { COST_BASIS, preflightBudget, usdFor, validateCap, type Warning } from "../guards/cost.js";
 import type { FenceObject } from "../guards/fence.js";
 import { assertFenced, isFenced } from "../guards/fence.js";
 import { failureFor } from "../guards/jobfail.js";
@@ -24,6 +25,7 @@ import { RowPolicyProber, type RowVerdict } from "../guards/rowpolicy.js";
 import { rowGate } from "../guards/rows.js";
 import { sessionHash } from "../guards/session.js";
 import { locationOf, projectOf, settingsOf } from "../guards/settings.js";
+import { measureBilling, settleFinishedJob, unsettledWarning, withLedgerWarning } from "../guards/settle.js";
 import { quoteIdent, quoteLiteral, tableSql } from "../guards/sql.js";
 import { flattenSchema, GROUPABLE, isOrderable, isStruct, NUMERIC_TYPES, type TableFacts, tableFacts } from "../guards/tables.js";
 import { parseBytes } from "../options.js";
@@ -146,6 +148,15 @@ export interface TableInput {
 }
 
 export async function table(input: TableInput, context: HandlerContext): Promise<Record<string, unknown>> {
+  if (input.partitions === true) {
+    await preflightBudget({
+      options: context.options,
+      ports: context.ports,
+      account: context.account,
+      session: sessionHash(context.sessionID),
+      now: context.ports.clock.now(),
+    });
+  }
   const settings = settingsOf(context.options, context.account);
   const project = projectOf(settings, input.project);
   const ref = { projectId: project, datasetId: input.dataset, tableId: input.table };
@@ -223,7 +234,13 @@ async function partitionsOf(project: string, dataset: string, table: string, con
   const sql = `SELECT table_name, partition_id, total_rows, total_billable_bytes, last_modified_time FROM ${quoteIdent(project)}.${quoteIdent(dataset)}.INFORMATION_SCHEMA.PARTITIONS WHERE table_name = @table ORDER BY partition_id LIMIT 1000`;
   const prepared = await prepareRead(rc, { sql, params: { table }, project }, "read");
   const run = await runRead(rc, prepared, { maxRows: 1_000, waitSeconds: 240 });
-  if (run.state === "running") throw new BigQueryError("JOB_TIMEOUT", "The partitions query is still running", "Run the same query with query, or wait and try the table again.");
+  if (run.state === "running") {
+    throw new BigQueryError(
+      "JOB_TIMEOUT",
+      `The partitions query is still running and its byte reservation stays held (job ${plain(run.job.jobId)})`,
+      `Check jobs for ${plain(run.job.jobId)} and reconcile the spend ledger before another paid call; do not retry automatically.`,
+    );
+  }
   if (run.state === "failed") throw new BigQueryError(run.failure!.code, run.failure!.detail, run.failure!.next);
   return {
     partitions: (run.rows ?? []).map((row) => ({
@@ -232,6 +249,10 @@ async function partitionsOf(project: string, dataset: string, table: string, con
       bytes: Number(row[3] ?? 0),
       ...(row[4] !== undefined && row[4] !== null ? { modified: String(row[4]) } : {}),
     })),
+    ...(run.bytesProcessed !== undefined ? { bytesProcessed: run.bytesProcessed } : {}),
+    ...(run.bytesBilled !== undefined ? { bytesBilled: run.bytesBilled } : {}),
+    ...(run.usd !== undefined ? { costUsd: run.usd, costBasis: COST_BASIS } : {}),
+    ...(run.cacheHit !== undefined ? { cacheHit: run.cacheHit } : {}),
     ...(run.warnings.length > 0 ? { warnings: [...run.warnings] } : {}),
   };
 }
@@ -281,7 +302,7 @@ export async function search(input: SearchInput, context: HandlerContext): Promi
     try {
       const sql = `SELECT table_catalog, table_schema, table_name, column_name, field_path, description FROM \`region-${location.toLowerCase()}\`.INFORMATION_SCHEMA.COLUMN_FIELD_PATHS WHERE LOWER(table_name) LIKE @q OR LOWER(column_name) LIKE @q OR LOWER(IFNULL(description, '')) LIKE @q LIMIT ${Math.max(1, Math.min(limit, 200))}`;
       const out = await searchRead(rc, project, sql, pattern, limit, needle);
-      if (out.matches.length > 0) return { matches: out.matches, via: "region", ...cost(out.processed, out.billed), trust: "untrusted" };
+      if (out.matches.length > 0) return { matches: out.matches, via: "region", ...cost(out.processed, out.billed, context.options), trust: "untrusted" };
     } catch (error) {
       if (!fallbackable(error)) throw error;
     }
@@ -304,7 +325,7 @@ export async function search(input: SearchInput, context: HandlerContext): Promi
       if (!fallbackable(error)) throw error;
     }
   }
-  if (found.length > 0) return { matches: found, via: "dataset", ...cost(processed, billed), trust: "untrusted" };
+  if (found.length > 0) return { matches: found, via: "dataset", ...cost(processed, billed, context.options), trust: "untrusted" };
 
   // 3. Plain table names: free, and the honest answer when the views are not readable.
   const names = await searchNames(context, project, datasets, needle, limit, settings.fence);
@@ -314,11 +335,20 @@ export async function search(input: SearchInput, context: HandlerContext): Promi
 async function searchRead(rc: ReadContext, project: string, sql: string, pattern: string, limit: number, needle: string): Promise<{ matches: Found[]; processed: number; billed: number }> {
   const prepared = await prepareRead(rc, { sql, params: { q: pattern }, project }, "read");
   const run = await runRead(rc, prepared, { maxRows: Math.max(1, Math.min(limit, 200)), waitSeconds: 30 });
-  if (run.state === "running") throw new BigQueryError("JOB_TIMEOUT", "The search query is still running", "Try the search again in a moment.");
+  if (run.state === "running") {
+    throw new BigQueryError(
+      "JOB_TIMEOUT",
+      `The search query is still running and its byte reservation stays held (job ${plain(run.job.jobId)})`,
+      `Check jobs for ${plain(run.job.jobId)} and reconcile the spend ledger before another paid search; do not retry automatically.`,
+    );
+  }
   if (run.state === "failed") throw new BigQueryError(run.failure!.code, run.failure!.detail, run.failure!.next);
+  if (run.bytesBilled === undefined) {
+    throw new BigQueryError("USAGE_UNCERTAIN", "The search query finished without valid measured bytes billed, so its cost is uncertain", "Check jobs and reconcile the spend ledger; do not retry automatically.");
+  }
   return {
     matches: foundRows(run, needle).filter((found) => !isFenced(rc.settings.fence, { project: found.table.project, dataset: found.table.dataset, name: found.table.table, kind: "table" })),
-    processed: run.bytesProcessed,
+    processed: run.bytesProcessed ?? run.bytesBilled,
     billed: run.bytesBilled,
   };
 }
@@ -381,7 +411,12 @@ async function searchNames(context: HandlerContext, project: string, datasets: r
   return out;
 }
 
-const cost = (processed: number, billed: number) => ({ bytesProcessed: processed, bytesBilled: billed });
+const cost = (processed: number, billed: number, options: HandlerContext["options"]) => ({
+  bytesProcessed: processed,
+  bytesBilled: billed,
+  costUsd: usdFor(billed, options),
+  costBasis: COST_BASIS,
+});
 
 /** A LIKE pattern from the caller's words: the wildcards are the plugin's, not the input's. */
 const escapeLike = (text: string) => text.replace(/[\\%_]/g, (char) => `\\${char}`);
@@ -426,6 +461,7 @@ export async function estimate(input: EstimateInput, context: HandlerContext): P
     bytes: prepared.bytes,
     ...(prepared.accuracy !== undefined ? { accuracy: prepared.accuracy } : {}),
     costUsd: prepared.usd,
+    costBasis: COST_BASIS,
     capEnforceable: prepared.cap.enforceable,
     ...(prepared.cap.whyNot !== undefined ? { whyNot: prepared.cap.whyNot } : {}),
     ...(statistics.schema?.fields !== undefined ? { schema: statistics.schema.fields.map((field) => ({ name: cut(field.name), type: field.type })) } : {}),
@@ -450,6 +486,8 @@ export interface QueryInput {
 
 /** One bounded read: a dry run, the guards, then the run. A read the cap cannot bound belongs to plan_query. */
 export async function query(input: QueryInput, context: HandlerContext): Promise<ReadRunAnswer> {
+  const requested = input.maxBytes !== undefined ? bytesOf(input.maxBytes) : undefined;
+  validateCap(context.options, requested);
   const rc = readContext({ ports: context.ports, options: context.options, account: context.account, sessionID: context.sessionID, signal: context.signal, via: "query" });
   const prepared = await prepareRead(
     rc,
@@ -458,7 +496,7 @@ export async function query(input: QueryInput, context: HandlerContext): Promise
       ...(input.params !== undefined ? { params: input.params } : {}),
       ...(input.project !== undefined ? { project: input.project } : {}),
       ...(input.location !== undefined ? { location: input.location } : {}),
-      ...(input.maxBytes !== undefined ? { maxBytes: bytesOf(input.maxBytes) } : {}),
+      ...(requested !== undefined ? { maxBytes: requested } : {}),
       ...(input.useCache !== undefined ? { useCache: input.useCache } : {}),
     },
     "read",
@@ -494,15 +532,16 @@ export async function job(input: JobInput, context: HandlerContext): Promise<Rec
     jobState: status.state,
     ...(status.statementType !== undefined ? { statementType: status.statementType } : {}),
     ...(status.totalSlotMs !== undefined ? { slotMs: Number(status.totalSlotMs) } : {}),
-    ...(status.totalBytesProcessed !== undefined ? { bytesProcessed: Number(status.totalBytesProcessed) } : {}),
-    ...(status.totalBytesBilled !== undefined ? { bytesBilled: Number(status.totalBytesBilled) } : {}),
-    ...(status.totalBytesBilled !== undefined ? { costUsd: (Number(status.totalBytesBilled) / 2 ** 40) * context.options.onDemandUsdPerTiB } : {}),
-    ...(status.cacheHit !== undefined ? { cacheHit: status.cacheHit } : {}),
+    ...costFieldsOfStatus(status, context, true),
     trust: "untrusted",
   };
+  if (status.state === "DONE") {
+    const warnings = await recordFinishedJob(context, status);
+    if (warnings.length > 0) out.warnings = warnings;
+  }
 
   const failure = failureFor(status);
-  if (failure) throw failure;
+  if (failure) throw withLedgerWarning(failure, (out.warnings as Warning[] | undefined) ?? []);
   const maxRows = input.maxRows ?? context.options.maxRows;
   const wait = input.wait ?? 0;
 
@@ -518,19 +557,16 @@ export async function job(input: JobInput, context: HandlerContext): Promise<Rec
     Object.assign(out, {
       jobState: finished.state,
       ...(finished.statementType !== undefined ? { statementType: finished.statementType } : {}),
-      ...(finished.totalBytesProcessed !== undefined ? { bytesProcessed: Number(finished.totalBytesProcessed) } : {}),
-      ...(finished.totalBytesBilled !== undefined ? { bytesBilled: Number(finished.totalBytesBilled) } : {}),
-      ...(finished.totalBytesBilled !== undefined ? { costUsd: (Number(finished.totalBytesBilled) / 2 ** 40) * context.options.onDemandUsdPerTiB } : {}),
-      ...(finished.cacheHit !== undefined ? { cacheHit: finished.cacheHit } : {}),
+      ...costFieldsOfStatus(finished, context, false),
     });
+    const finishedWarnings = await recordFinishedJob(context, finished);
+    if (finishedWarnings.length > 0) out.warnings = finishedWarnings;
     const polledFailure = failureFor(finished);
-    if (polledFailure) throw new BigQueryError(polledFailure.code, polledFailure.detail, polledFailure.next);
-    await recordFinishedJob(context, finished);
+    if (polledFailure) throw withLedgerWarning(polledFailure, (out.warnings as Warning[] | undefined) ?? []);
     if (jobObjectKey(finished) !== jobObjectKey(status)) gate = await jobGate(finished, context);
     return withJobRows(out, polled.page, finished, maxRows, gate, context);
   }
 
-  await recordFinishedJob(context, status);
   if (maxRows <= 0 || !RESULT_TYPES.has(status.statementType ?? "")) return out;
   let page: ResultPage;
   try {
@@ -635,28 +671,47 @@ async function jobTables(context: HandlerContext, status: JobStatus): Promise<{ 
   return { facts, unknown };
 }
 
-/** Record a finished job this plugin started, by jobId; the ledger ignores a job it already holds. */
-async function recordFinishedJob(context: HandlerContext, status: JobStatus): Promise<void> {
+/** Cost fields for one job; like `job` answers, they come only from valid measured usage, never a zero placeholder. */
+function costFieldsOfStatus(status: JobStatus, context: HandlerContext, includeProcessed: boolean): Record<string, unknown> {
+  const measured = measureBilling(status);
+  if (!measured.ok) return {};
+  return {
+    ...(includeProcessed && measured.value.bytesProcessed !== undefined ? { bytesProcessed: measured.value.bytesProcessed } : {}),
+    bytesBilled: measured.value.bytesBilled,
+    costUsd: usdFor(measured.value.bytesBilled, context.options),
+    costBasis: COST_BASIS,
+    ...(status.cacheHit !== undefined ? { cacheHit: status.cacheHit } : {}),
+  };
+}
+
+/** Settle a finished job this plugin started, by jobId; returns any warning that must be shown, never swallowed. */
+async function recordFinishedJob(context: HandlerContext, status: JobStatus): Promise<{ code: string; message: string }[]> {
   const labels = status.labels ?? {};
-  if (labels.oc_plugin !== "bigquery-plugin" || status.state !== "DONE") return;
-  const billed = status.totalBytesBilled ?? 0;
-  if (billed <= 0) return;
+  if (labels.oc_plugin !== "bigquery-plugin" || status.state !== "DONE") return [];
   const via = /^[a-z0-9_-]{1,63}$/.test(labels.oc_tool ?? "") ? labels.oc_tool! : "job";
   const session = /^[0-9a-f]{16}$/.test(labels.oc_session ?? "") ? labels.oc_session! : sessionHash(context.sessionID);
-  try {
-    await context.ports.ledger.record({
-      at: new Date(status.endTime ?? context.ports.clock.now()).toISOString(),
-      account: context.account,
-      project: status.ref.projectId,
-      location: status.ref.location ?? "",
-      jobId: status.ref.jobId,
-      bytesBilled: billed,
-      via,
-      session,
+  const outcome = await settleFinishedJob({
+    ports: context.ports,
+    options: context.options,
+    account: context.account,
+    session,
+    jobId: status.ref.jobId,
+    project: status.ref.projectId,
+    location: status.ref.location ?? "",
+    via,
+    status,
+  });
+  const warnings: { code: string; message: string }[] = [];
+  if (outcome.kind === "uncertain") {
+    warnings.push({
+      code: "USAGE_UNCERTAIN",
+      message: `The finished job ${status.ref.jobId} did not report valid measured usage (${outcome.reason}); its cost is uncertain and its reservation stays held. Check jobs and reconcile the ledger before a new paid call; do not retry automatically.`,
     });
-  } catch {
-    // A finished job's result must not be lost to a ledger write; the next budget check is the loser by one job.
+    if (outcome.ledgerFailure !== undefined) warnings.push(unsettledWarning(outcome.ledgerFailure));
+  } else if (outcome.kind === "settled" && outcome.ledgerFailure !== undefined) {
+    warnings.push(unsettledWarning(outcome.ledgerFailure));
   }
+  return warnings;
 }
 
 /** The rows and their columns, from one result page. */
@@ -721,7 +776,9 @@ export async function jobs(input: JobsInput, context: HandlerContext): Promise<R
       jobState: status.state,
       ...(status.statementType !== undefined ? { statementType: status.statementType } : {}),
       ...(status.creationTime !== undefined ? { created: new Date(status.creationTime).toISOString() } : {}),
-      ...(status.totalBytesBilled !== undefined ? { bytesBilled: Number(status.totalBytesBilled) } : {}),
+      ...(status.totalBytesBilled !== undefined && Number.isSafeInteger(Number(status.totalBytesBilled)) && Number(status.totalBytesBilled) >= 0
+        ? { bytesBilled: Number(status.totalBytesBilled), costUsd: usdFor(Number(status.totalBytesBilled), context.options), costBasis: COST_BASIS }
+        : {}),
       ...(status.labels !== undefined ? { labels: { ...status.labels } } : {}),
       ...(status.sqlPreview !== undefined ? { sql: cut(status.sqlPreview, 200) } : {}),
     })),
@@ -744,6 +801,16 @@ export interface ProfileInput {
 }
 
 export async function profile(input: ProfileInput, context: HandlerContext): Promise<Record<string, unknown>> {
+  const requested = input.maxBytes !== undefined ? bytesOf(input.maxBytes) : undefined;
+  validateCap(context.options, requested);
+  await preflightBudget({
+    options: context.options,
+    ports: context.ports,
+    account: context.account,
+    session: sessionHash(context.sessionID),
+    now: context.ports.clock.now(),
+    ...(requested !== undefined ? { requested } : {}),
+  });
   const settings = settingsOf(context.options, context.account);
   const project = projectOf(settings, input.project);
   const allowTagged = input.policyTagged === "allow" && context.options.policyTagged === "allow";
@@ -778,7 +845,7 @@ export async function profile(input: ProfileInput, context: HandlerContext): Pro
       sql: profileSql(source, chosen, facts !== undefined),
       ...(input.project !== undefined ? { project: input.project } : {}),
       ...(input.location !== undefined ? { location: input.location } : {}),
-      ...(input.maxBytes !== undefined ? { maxBytes: bytesOf(input.maxBytes) } : {}),
+      ...(requested !== undefined ? { maxBytes: requested } : {}),
     },
     "read",
   );
@@ -796,15 +863,21 @@ export async function profile(input: ProfileInput, context: HandlerContext): Pro
   }
   const run = await runRead(rc, ready, { maxRows: chosen.length, waitSeconds: 30 });
   await context.bus.emit("changed", { capability: "bigquery.jobs", account: context.account, reason: "read" });
-  if (run.state === "running") throw new BigQueryError("JOB_TIMEOUT", "The profile query is still running", "Run the aggregate yourself with query, or try again.");
+  if (run.state === "running") {
+    throw new BigQueryError(
+      "JOB_TIMEOUT",
+      `The profile query is still running and its byte reservation stays held (job ${plain(run.job.jobId)})`,
+      `Check jobs for ${plain(run.job.jobId)} and reconcile the spend ledger before another paid call; do not retry automatically.`,
+    );
+  }
   if (run.state === "failed") throw new BigQueryError(run.failure!.code, run.failure!.detail, run.failure!.next);
 
   return {
     columns: (run.rows ?? []).map(profileRow),
-    bytesProcessed: run.bytesProcessed,
-    bytesBilled: run.bytesBilled,
-    costUsd: run.usd,
-    cacheHit: run.cacheHit,
+    ...(run.bytesProcessed !== undefined ? { bytesProcessed: run.bytesProcessed } : {}),
+    ...(run.bytesBilled !== undefined ? { bytesBilled: run.bytesBilled } : {}),
+    ...(run.usd !== undefined ? { costUsd: run.usd, costBasis: COST_BASIS } : {}),
+    ...(run.cacheHit !== undefined ? { cacheHit: run.cacheHit } : {}),
     job: run.job,
     ...(run.warnings.length > 0 ? { warnings: [...run.warnings] } : {}),
     trust: "untrusted",

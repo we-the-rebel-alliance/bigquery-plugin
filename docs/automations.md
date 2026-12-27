@@ -53,4 +53,4 @@ The recipe's rules:
 { "account": "work", "scope": { "projects": ["work-project-1234", "shared-project-5678"] } }
 ```
 
-Only jobs this account started are listed; `jobs.list` is free and keeps six months of history.
+Only jobs this account started are listed; `"jobs.list"` is free and keeps six months of history.

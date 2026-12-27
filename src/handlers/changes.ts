@@ -32,7 +32,7 @@ const toolLabel = (value: string | undefined) => (value !== undefined && /^[a-z0
 const PLANNERS: Readonly<Record<Category, string>> = {
   write: "Plan a change that writes data or schema: DML, DDL, and anything that changes an object.",
   export: "Plan an export: a statement that copies data out of BigQuery, such as EXPORT DATA, or a table copy that leaves the account's own dataset.",
-  share: "Plan a sharing change: GRANT or REVOKE, row access policies, or an authorized view.",
+  share: "Plan a sharing change: GRANT or REVOKE, row access policies, or an authorised view.",
   delete: "Plan a delete: DROP, DELETE, TRUNCATE, a replace, or a script that does one.",
   admin: "Plan an admin statement: reservations, capacity commitments, assignments, connections, or IAM at project or organisation level.",
 };
@@ -61,13 +61,13 @@ export function changeHandlers(deps: HandlerDeps): Record<string, MethodHandler>
   }
 
   handlers["plan_query"] = {
-    description: "Plan a read the byte cap cannot bound, such as one over a remote function or a row-secured table: answers a preview and a planId, spent once by run_query.",
+    description: "Plan a free dry run for a read the byte cap cannot bound, such as one over a remote function or a row-secured table: answers a preview and a planId, spent once by run_query after a fresh confirmation ask.",
     input: PLAN_INPUT,
     output: PLAN_OUTPUT,
     run: mapped(async (input, call) => planQuery(input as unknown as PlanInput, withCall(deps, call))),
   };
   handlers["run_query"] = {
-    description: "Run an uncapped-read plan by its planId, with the plan's cap and the short time limit.",
+    description: "Run an uncapped-read plan by its planId, with the plan's cap and short time limit. It is a read-class ask: the host asks for fresh confirmation on every route.",
     input: { type: "object", properties: {}, additionalProperties: false },
     output: QUERY_OUTPUT,
     run: mapped(async (_input, call) => {

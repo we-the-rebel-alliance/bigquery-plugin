@@ -35,7 +35,7 @@ const ACCOUNT = "work";
 const HOST_SIGNED = "host-signed";
 const installed = {
   package: "@we-the-rebel-alliance/bigquery-plugin",
-  version: "0.0.7",
+  version: "0.0.0-beta",
   directory: new URL("../../", import.meta.url).pathname,
   manifest,
   hash: manifestHash(manifest),
@@ -82,12 +82,20 @@ describe("declared actions", () => {
       expect(action, commit).toBeDefined();
       expect(action!.id).toBe(`bigquery.${commit}`);
       expect(action!.preview).toBe(`plan_${commit}`);
-      expect(action!.effect).toBe(commit === "save" || commit === "revoke" ? "local" : "irreversible");
+      expect(action!.effects).toEqual(commit === "save" || commit === "revoke" ? ["local"] : commit === "share" || commit === "cancel" ? ["irreversible"] : ["spend", "irreversible"]);
+      expect(action!.title.trim()).not.toBe("");
+      expect(action!.description.trim()).not.toBe("");
+      expect(action!.reversible).toBe(false);
+      expect(action!.undo).toBeUndefined();
       expect(manifest.methods[action!.preview]?.plans).toBe(true);
       expect(manifest.methods[action!.preview]?.class).toBe("read");
       expect(manifest.methods[action!.commit]?.commits).toBe(action!.preview);
       expect(manifest.methods[action!.commit]?.class).not.toBe("read");
     }
+    // A metered read-class commit is outside the actions and still carries its own ask.
+    expect(manifest.actions.some((entry) => entry.preview === "plan_query" || entry.commit === "run_query")).toBe(false);
+    expect(manifest.methods["plan_query"]?.plans).toBe(true);
+    expect(manifest.methods["run_query"]).toMatchObject({ class: "read", commits: "plan_query", effect: "ask" });
   });
 
   test("the cancel and save actions declare the same output as their handlers", () => {
@@ -95,14 +103,26 @@ describe("declared actions", () => {
     expect(manifest.actions.find((action) => action.id === "bigquery.save")?.output).toEqual(SAVE_ACTION_OUTPUT);
   });
 
-  test("every action input is the planner's input, and every field is titled", () => {
+  test("every action input is the planner's input, and every rendered field including nested fields is titled", () => {
+    const titled = (schema: unknown, where: string, seen = new Set<object>()): void => {
+      if (typeof schema !== "object" || schema === null || Array.isArray(schema) || seen.has(schema)) return;
+      seen.add(schema);
+      const record = schema as Record<string, unknown>;
+      for (const [name, field] of Object.entries((record["properties"] ?? {}) as Record<string, unknown>)) {
+        const property = field as Record<string, unknown>;
+        expect(typeof property["title"], `${where}.${name} has no title`).toBe("string");
+        expect(property["title"], `${where}.${name} has an empty title`).not.toBe("");
+        titled(field, `${where}.${name}`, seen);
+      }
+      for (const key of ["items", "additionalProperties", "if", "then", "else"]) titled(record[key], `${where}.${key}`, seen);
+      for (const key of ["anyOf", "oneOf", "allOf", "prefixItems"]) {
+        const branches = record[key];
+        if (Array.isArray(branches)) branches.forEach((branch, index) => titled(branch, `${where}.${key}[${index}]`, seen));
+      }
+    };
     for (const action of manifest.actions) {
       expect(action.input, action.id).toEqual(INPUTS[action.commit as Commit]);
-      const properties = action.input["properties"] as Record<string, Record<string, unknown>>;
-      for (const [name, schema] of Object.entries(properties)) {
-        expect(typeof schema["title"], `${action.id}.${name} has no title`).toBe("string");
-        expect(schema["title"], `${action.id}.${name} has an empty title`).not.toBe("");
-      }
+      titled(action.input, action.id);
     }
   });
 

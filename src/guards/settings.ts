@@ -7,6 +7,7 @@
 import { BigQueryError } from "../domain/errors.js"
 import type { Level } from "../domain/levels.js"
 import { accountsOf, type Options } from "../options.js"
+import { ownValue } from "../own.js"
 
 export interface Fence {
   readonly allow?: readonly string[]
@@ -25,7 +26,7 @@ export interface AccountSettings {
 
 export function settingsOf(options: Options, alias: string): AccountSettings {
   const accounts = accountsOf(options)
-  const settings = accounts[alias]
+  const settings = ownValue(accounts, alias)
   if (!settings) throw new BigQueryError("ACCOUNT_UNKNOWN", "No account is configured under that alias")
   return {
     alias,

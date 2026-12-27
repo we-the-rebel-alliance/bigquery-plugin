@@ -8,8 +8,9 @@ by side.
 Queries bill the person's Google Cloud project. Every job carries a byte cap, and a read the cap cannot bound needs a
 plan the person previews.
 
-The plugin is built on [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0: one manifest,
-accounts and access through the contract's modules, and one `register` call for every method.
+The plugin is built on [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.0.0-beta.1 with
+capabilities version 2: one manifest, accounts and access through the contract's modules, and one `register` call for
+every method.
 
 ## Where to start
 
@@ -18,7 +19,7 @@ accounts and access through the contract's modules, and one `register` call for 
 | [Installation](getting-started/installation.md) | install the plugin, sign in and name the billing project |
 | [Quick start](getting-started/quickstart.md) | find a table, estimate a query and run a first read |
 | [Accounts](accounts.md) | several Google accounts side by side |
-| [Keeping the bill small](guides/cost.md) | the byte cap, the budget and what Google billed |
+| [Keeping the bill small](guides/cost.md) | the byte cap, atomic budget reservations, measured bytes and list-price estimates |
 | [Automations](automations.md) | a timer that reads new jobs |
 | [Troubleshooting](guides/troubleshooting.md) | what a refusal means and what to do next |
 | [Capabilities](capabilities.md) | every method, source and bus event |

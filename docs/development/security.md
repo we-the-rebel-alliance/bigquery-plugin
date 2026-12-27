@@ -38,15 +38,57 @@ sign-in; no other request asks for them.
 A change is a free dry run, a preview and a plan the person confirms:
 
 1. the planner dry-runs the statement, classifies it from BigQuery's own answer, checks the dataset fence, and returns
-   the preview (targets, referenced objects, bytes, cost, cap) and the private statement;
-2. `register` mints a 128-bit plan id, keeps the answer for 15 minutes and stores it in memory only;
-3. the commit takes `{ planId }` alone, runs as the account that planned it, requires the write level, and re-checks the
-   statement with a fresh dry run; a change since the preview is `PLAN_CHANGED`, and the plan is spent once;
+   the preview (exact SQL, parameters, project, location, targets, referenced objects, export URI or grants, bytes,
+   cost, cap and budget, and the reason for an admin plan) and the private statement;
+2. `register` mints a 128-bit plan id and keeps each preview and its result in
+   `opencode/plugin-data/bigquery/execution.sqlite` inside the user's data folder (`$XDG_DATA_HOME`, otherwise
+   `~/.local/share`), readable only by that user's account. It holds the whole preview, with query text and names and
+   whatever the question shortens, and no sign-in token or key. A plan can be committed for 15 minutes, including after
+   a restart, and the commit asks as always; an uncommitted preview is deleted at the next preview after its 15 minutes,
+   but a restart or a late commit attempt can keep it for seven more days, a finished one goes after seven days, and one
+   whose outcome is unknown stays so nothing is sent twice;
+3. the commit takes `{ planId }` alone, runs as the account that planned it, requires the write level, rechecks the
+   current ceiling and atomically reserves the plan's cap, and re-checks the statement with a fresh dry run; a change to
+   its targets, references, a referenced view, materialized view or routine version, location or estimate since the
+   preview is `PLAN_CHANGED`, a spent budget is `BUDGET_EXCEEDED`, and the plan is spent once;
 4. over RPC a non-read method needs a permission ask or a host-signed action grant; an allow rule alone is not a
-   confirmation.
+   confirmation. `write`, `export`, `share`, `delete`, `admin` and `cancel` also carry `effect: "ask"`, so every route
+   asks. The grant receipt lives in one file per grant under the plugin's state folder, created with an atomic exclusive
+   create; a store that cannot record a receipt refuses with `GRANT_INVALID`.
 
 The commit runs with the plan's byte cap. A value the person did not see in the preview cannot change what the commit
 writes.
+
+`plan_query` and `run_query` are the one read-class pair outside the declared actions: `plan_query` dry-runs a
+side-effect-free read the byte cap cannot bound, and `run_query` is classed `read` with `effect: "ask"` so it needs a
+fresh permission ask on every route even under `access: "all"`. The billed direct reads `query`, `profile`, `table`,
+`search`, `saved_read` and `query_read` carry the same read-class `effect: "ask"`; uncharged metadata keeps ordinary
+read behaviour. `run_query` still re-checks the fence, references, view, materialized view and routine versions,
+estimate, the plan's cap and the budget before the job starts. Every paid job reserves its byte cap atomically in the
+spend ledger before dispatch; a ledger that cannot reserve refuses before the provider call, and a failed settlement,
+ambiguous dispatch or invalid measured usage stays reserved and is surfaced as uncertain rather than retried.
+
+## Sources and personal data
+
+All three sources are `private: true` and classify as `work`: BigQuery job history and the query-result snapshots can
+hold personal or mixed data. `bigquery.jobs` is bound by the account and scope's projects; `bigquery.saved` requires a
+confirmed `queries` scope, an exact non-independent set of configured saved query names, and takes the selected name as
+`params.name`. The name cannot be scope-bound to a set without member lookup, so the manifest binds it to the
+host-verified `"bigquery.saved.name"` authority for the exact resolved name, selected account, confirmed `queries` scope
+and destination; the host must refuse when that proof is unavailable. The plugin locally refuses a name outside the
+confirmed scope or the configured `savedQueries`, and runs that saved query's configured SQL. `bigquery.query` binds the
+exact opaque SQL statement, the exact scalar project and the exact scalar location in its scope and params; all three
+params are required, and a missing key, wrong type, array, string coercion, omitted scope, account billing default or
+different value is refused before any provider call. `saved_list` honours the same confirmed queries scope. Explicit
+empty, unknown, missing or empty-list scopes are refused before any provider call. Both billed snapshot sources declare
+`cost.class: "metered"` with unknown unit price; their answers report exact measured bytes billed in `cost.units` and
+the list-price estimate in `cost.usd_micros`, while a missing or contradictory measured byte count is uncertain and
+never zero. Revoking an alias clears only that alias's local auth state and marks its OpenCode integration as needing
+sign-in; a source read after revocation is refused before any provider call.
+
+The non-local actions are confirmation-sensitive and carry `spend` where the job can bill and `irreversible` for
+writes, exports, sharing, deletes, admin and cancellation. Save and revoke are `local`. No action claims reversibility,
+because no distinct tested undo action exists.
 
 ## Local files
 

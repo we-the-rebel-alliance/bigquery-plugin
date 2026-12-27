@@ -1,23 +1,30 @@
 /**
  * The host-signed action grant `register` verifies (contract §8): a host publishes its Ed25519 public key at
- * `metal.action-key`, or `opencode.action-key` on a host released before that name, and this plugin keeps each grant's
- * single-use `jti` receipt in OpenCode's durable storage. A host with no usable key, or no usable storage, gets no
- * verifier: the plugin still starts, and every non-read method over RPC stays behind a permission ask.
+ * `metal.action-key`, or `opencode.action-key` on a host released before that name. This plugin backs the single-use
+ * `jti` ledger with a durable file store under its state folder: one receipt file per grant, created with an atomic
+ * exclusive create, so two processes or two concurrent calls cannot both spend the same grant and a restart still
+ * remembers it. A host with no usable key gets no verifier, and every non-read method over RPC stays behind a permission
+ * ask; a grant store that cannot record a receipt refuses with `GRANT_INVALID`, never allows.
  *
- * The key is public by design, and the plugin never signs. The receipt's key is the grant's `jti`; a second call with
- * the same grant is `GRANT_REPLAYED`.
+ * The key is public by design, and the plugin never signs. The receipt's name is a hash of the grant's `jti`; a second
+ * call with the same grant is `GRANT_REPLAYED`. Each receipt file and the directory entry that names it are fsynced,
+ * and a newly created receipt directory is fsynced in its parent, so a recorded grant survives a crash. A platform or
+ * file system that cannot fsync a directory gets a refusal, never a claim that the receipt is durable.
  */
-import { createPublicKey, type KeyObject } from "node:crypto";
+import { createHash, createPublicKey, type KeyObject } from "node:crypto";
+import { closeSync, fsyncSync, mkdirSync, openSync, statSync, writeSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { Plugin } from "@opencode/plugin";
 import type { GrantClaims, GrantKeys, GrantStore } from "@we-the-rebel-alliance/plugin-contract/grant";
 import type { GrantWiring } from "@we-the-rebel-alliance/plugin-contract/register";
+import { stateDirOf } from "./auth/keys.js";
 
 /** The host's published action key, under metal's name first and the earlier name on a host released before it. */
 export const METAL_ACTION_KEY = Symbol.for("metal.action-key");
 export const OPENCODE_ACTION_KEY = Symbol.for("opencode.action-key");
 
-/** The storage prefix for one grant's receipt. */
-export const GRANT_RECEIPT_PREFIX = "bigquery.grant.jti:";
+/** The folder under the plugin's state folder that holds one receipt file per spent grant. */
+export const GRANT_RECEIPT_DIR = "grants";
 
 const KID = /^[A-Za-z0-9._:-]{1,64}$/;
 const PRIVATE_PEM = /-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----/;
@@ -64,29 +71,98 @@ export function hostGrantKeys(scope: object = globalThis): GrantKeys | undefined
   return keysOf(globals[METAL_ACTION_KEY] ?? globals[OPENCODE_ACTION_KEY]);
 }
 
-/** The durable single-use ledger over OpenCode's storage. A failing store makes the verifier refuse, never allow. */
-export function grantStore(context: Pick<Plugin.Context, "storage">): GrantStore {
-  const inFlight = new Set<string>();
+/** The file operations the receipt store uses; tests can replace them to prove the durability path. */
+export type GrantStoreFs = Pick<typeof import("node:fs"), "closeSync" | "fsyncSync" | "mkdirSync" | "openSync" | "statSync" | "writeSync">;
+
+const NODE_FS: GrantStoreFs = { closeSync, fsyncSync, mkdirSync, openSync, statSync, writeSync };
+
+/** Fsync one directory so a created entry in it is durable; a failure refuses rather than claims durability. */
+function fsyncDirectory(path: string, fs: GrantStoreFs): void {
+  const fd = fs.openSync(path, "r");
+  try {
+    fs.fsyncSync(fd);
+  } finally {
+    fs.closeSync(fd);
+  }
+}
+
+/** Make every missing directory from the first existing ancestor down, fsyncing each parent after its creation. */
+function ensureDirectory(path: string, fs: GrantStoreFs): void {
+  const missing: string[] = [];
+  let current = path;
+  while (true) {
+    let stat: ReturnType<GrantStoreFs["statSync"]>;
+    try {
+      stat = fs.statSync(current);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      const parent = dirname(current);
+      if (parent === current) throw error;
+      missing.unshift(current);
+      current = parent;
+      continue;
+    }
+    if (!stat.isDirectory()) throw new Error(`${current} is not a directory`);
+    break;
+  }
+  for (const dir of missing) {
+    try {
+      fs.mkdirSync(dir, { mode: 0o700 });
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+    }
+    fsyncDirectory(dirname(dir), fs);
+  }
+}
+
+/** The durable single-use ledger: one file per grant, created with O_CREAT|O_EXCL so only one caller can win. */
+export function grantStore(stateDir: string, fs: GrantStoreFs = NODE_FS): GrantStore {
+  const dir = join(stateDir, GRANT_RECEIPT_DIR);
   return {
     async consume(claims: GrantClaims): Promise<boolean> {
-      const key = `${GRANT_RECEIPT_PREFIX}${claims.jti}`;
-      if (inFlight.has(key)) return false;
-      inFlight.add(key);
+      ensureDirectory(dir, fs);
+      const name = createHash("sha256").update(claims.jti).digest("hex");
+      const path = join(dir, `${name}.json`);
+      let fd: number;
       try {
-        if ((await context.storage.get(key)) !== undefined) return false;
-        await context.storage.set(key, { exp: claims.exp, act: claims.act });
-        return true;
-      } finally {
-        inFlight.delete(key);
+        fd = fs.openSync(path, "wx", 0o600);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === "EEXIST") return false;
+        throw error;
       }
+      try {
+        fs.writeSync(
+          fd,
+          `${JSON.stringify({
+            jti: claims.jti,
+            act: claims.act,
+            digest: claims.digest,
+            exp: claims.exp,
+            ...(claims.cfm === true ? { cfm: true } : {}),
+          })}\n`,
+        );
+        fs.fsyncSync(fd);
+      } finally {
+        fs.closeSync(fd);
+      }
+      // The file's own fsync makes its bytes durable; syncing the directory makes its name durable.
+      fsyncDirectory(dir, fs);
+      return true;
     },
   };
 }
 
-/** The grant wiring `register` takes, or undefined when the host publishes no usable key or has no usable storage. */
-export function grantWiring(context: Pick<Plugin.Context, "storage">, audience: string, scope: object = globalThis): GrantWiring | undefined {
+/** The grant wiring `register` takes, or undefined when the host publishes no usable key. */
+export function grantWiring(
+  context: Pick<Plugin.Context, "storage">,
+  audience: string,
+  stateDirOrScope: string | object = stateDirOf(),
+  maybeScope: object = globalThis,
+): GrantWiring | undefined {
+  void context;
+  const stateDir = typeof stateDirOrScope === "string" ? stateDirOrScope : stateDirOf();
+  const scope = typeof stateDirOrScope === "object" ? stateDirOrScope : maybeScope;
   const keys = hostGrantKeys(scope);
   if (keys === undefined) return undefined;
-  if (typeof context.storage?.get !== "function" || typeof context.storage?.set !== "function") return undefined;
-  return { keys, audience, store: grantStore(context) };
+  return { keys, audience, store: grantStore(stateDir) };
 }

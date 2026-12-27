@@ -14,12 +14,21 @@ import type { StatementType } from "./statements.js";
  * reads, such as `proj.ds.t`.
  */
 export interface PlanTarget {
-  readonly kind: "table" | "view" | "dataset" | "routine" | "row access policy";
+  readonly kind: "table" | "view" | "dataset" | "routine" | "row access policy" | "property graph";
   readonly project: string;
   readonly dataset: string;
   readonly name: string;
   readonly policyId?: string;
   readonly label: string;
+}
+
+/** One referenced view, materialized view or routine and its metadata version at plan time, compared again at commit time. */
+export interface ReferenceVersion {
+  readonly kind: "view" | "materialized view" | "routine";
+  readonly project: string;
+  readonly dataset: string;
+  readonly name: string;
+  readonly version: string;
 }
 
 /** The statement one plan holds: exactly what the commit re-checks and runs. */
@@ -30,6 +39,8 @@ export interface PlannedStatement {
   readonly location: string;
   readonly statementType: StatementType;
   readonly targets: readonly PlanTarget[];
+  readonly references: readonly PlanTarget[];
+  readonly referenceVersions: readonly ReferenceVersion[];
   readonly estimateBytes: number;
   readonly capBytes: number;
   readonly capEnforceable: boolean;

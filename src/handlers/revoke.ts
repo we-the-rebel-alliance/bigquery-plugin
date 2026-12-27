@@ -4,6 +4,7 @@ import type { HandlerDeps } from "./context.js";
 import { EMPTY } from "./schemas.js";
 
 const REVOKE_RESULT = {
+  title: "Revoke result",
   type: "object",
   properties: {
     account: { type: "string", minLength: 1 },

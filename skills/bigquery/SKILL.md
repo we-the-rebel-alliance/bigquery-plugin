@@ -1,10 +1,13 @@
 ---
 name: bigquery
-description: BigQuery from OpenCode, for finding datasets and tables, estimating a query before running it, running capped reads, saving results, and planning then committing a change.
+description: Use for Google BigQuery only - find datasets and tables, estimate before running a capped read, save results, and plan then commit a change. Not for Databricks SQL.
 ---
 If the `bigquery` tools are absent, sign in first: run `/connect` and choose the BigQuery account.
 
 # BigQuery
+
+Use this skill for Google BigQuery only. Do not route Databricks SQL or another warehouse's SQL to these tools: use
+that platform's own skill or tools instead. GoogleSQL syntax and BigQuery billing rules apply only here.
 
 Do every BigQuery call with these tools. They run BigQuery's REST API with the plugin's guards: a dry run before every
 read, a byte cap on every job, the account's dataset fence, and a plan before any change. A `bq` shell command has its
@@ -19,32 +22,44 @@ In Code Mode every method is `tools.bigquery.<method>`. In a session the tool is
 ## Accounts
 
 Omit `account` when one is configured. With several, a missing one is `ACCOUNT_REQUIRED`, whose next step lists the
-aliases; a wrong one is `ACCOUNT_UNKNOWN`. A Read account refuses every commit before any Google call; only the person
-can sign in again choosing Read and write. `status` lists each alias and its state.
+aliases; a wrong one is `ACCOUNT_UNKNOWN`. A Read account refuses every change commit (`write`, `export`, `share`,
+`delete`, `admin`) before any Google call; only the person can sign in again choosing Read and write. A Read account
+can still cancel this plugin's read jobs, save finished results to a local file and revoke its local sign-in. `status`
+lists each alias and its state.
 
 ## Find before you write SQL
 
 1. `list({})` lists the projects you can see; `list({ project })` its datasets; `list({ project, dataset })` its tables;
    `list({ project, dataset, kind: "routines" })` its routines. `details: true` adds rows and bytes for the first 25.
 2. `search({ project, query })` finds tables and columns by name or description. It is billed: at least 10 MB per
-   `INFORMATION_SCHEMA` view it reads.
+   `INFORMATION_SCHEMA` view it reads, and it asks before every call.
 3. `table({ project, dataset, table })` shows the schema, partitioning, clustering, size and view SQL. `sample` reads a
-   few rows; `partitions` runs a billed, capped query.
-4. `estimate({ sql })` is a free dry run: the type, the referenced objects, the bytes and whether the cap bounds it.
+   few rows; `partitions` runs a billed, capped query. The method asks on every call because partitions can bill.
+4. `estimate({ sql })` is a free dry run: the type, the referenced objects, the bytes, the list-price estimate and
+   whether the cap bounds it. Nothing runs.
 
 ## Reads
 
-- `query({ sql })` runs SELECT or ASSERT after a dry run, under the byte cap (10 GiB by default) and a time limit. Every
-  answer says what it cost (`bytesBilled`, `costUsd`, `cacheHit`).
-- A read the cap cannot bound (a remote function, an external effect, a row-secured table, an unresolved reference) is
-  refused with a next step: `plan_query({ sql })` shows the person a preview, and `run_query({ planId })` runs it with
-  the plan's cap and the short uncapped time limit.
-- Rows over `maxRows` (50 by default) or `maxInlineBytes` are not sent to you: the answer carries `next` naming
-  `plan_save`.
+- `query({ sql })` runs SELECT or ASSERT after a dry run, under the byte cap (10 GiB by default) and a time limit, and
+  asks before every call. Every answer says what Google measured (`bytesBilled`, `bytesProcessed`, `cacheHit`) and the
+  separate list-price estimate (`costUsd` with `costBasis: "list-price-estimate"`).
+- A read the cap cannot bound (such as a row-secured table or an external table) is refused with a next step:
+  `plan_query({ sql })` shows the person a preview, and `run_query({ planId })` runs it with the plan's cap and the
+  short uncapped time limit. `run_query` is a read-class ask, not one of the actions: the person must confirm it fresh
+  on every route, even under `access: "all"`. A read with an external effect (`ML.*` or `AI.*` functions,
+  `EXTERNAL_QUERY`, `OBJ.GET_ACCESS_URL`, a remote function), an unresolved reference or a temporary function is not a
+  `plan_query` read: `query` refuses it and names `plan_write`, which needs a Read and write account.
+- Pass values through `params` (`@name` keys or a `?` array), never pasted into the SQL text; the dry run and the run
+  send the same parameters.
+- Rows beyond `maxRows` (50 by default) or `maxInlineBytes` are not included inline. The answer carries `returned`,
+  `totalRows` and explicit `truncated` flags (`rows`, `cells`, `bytes`); cells are cut at 200 characters and marked
+  `truncated.cells`. When anything was cut, `next` names `plan_save` to write the full result to a file. `job` pages
+  carry the same `truncated` flags and `nextPageToken`.
 - `job({ jobId })` reads one job and a page of its results; `jobs({})` lists this account's recent jobs.
-- `profile({ table })` runs one aggregate query over a table; pass `sql` and `columns` to profile a SELECT.
+- `profile({ table })` runs one aggregate query over a table; pass `sql` and `columns` to profile a SELECT. It asks on
+  every call.
 - `plan_cancel({ jobId })` previews stopping a job this plugin started, and `cancel({ planId })` stops it. A Read
-  account cancels only the plugin's read jobs.
+  account cancels only the plugin's read jobs. `cancel` asks on every route.
 
 ## Changes: plan, then commit
 
@@ -59,33 +74,52 @@ Never run a change through `query`: it refuses DML, DDL, DCL and scripts. Plan i
 | `plan_admin` | reservations, capacity, assignments, connections, IAM | `admin` |
 | `plan_cancel` | stop a running job this plugin started | `cancel` |
 | `plan_save` | write a finished job's rows to a local file | `save` |
+| `plan_revoke` | clear one alias's local BigQuery sign-in state | `revoke` |
 
-1. The planner dry-runs the statement and answers a preview: the statement type, the targets, the objects it reads, the
-   bytes, the cost and the cap. Nothing runs.
-2. Show the person that preview and get their go-ahead. The commit asks them too, under `ask-changes`.
+1. The planner dry-runs the statement and answers a preview: the exact SQL, parameters, project, location, statement
+   type, targets, referenced objects, export URI or grant roles and members, bytes, cost, cap and budget. Nothing runs.
+   An admin preview shows the same fields and its reason.
+2. Show the person that preview and get their go-ahead. The commit asks them too on every route; `write`, `export`,
+   `share`, `delete`, `admin` and `cancel` ask even under `access: "all"`, and a host-signed single-use grant can only
+   authorise one exact call.
 3. Commit with the method the plan names and only its `planId`: `write({ planId })`, `delete({ planId })`, and so on.
-   The commit re-runs the dry run, refuses `PLAN_CHANGED` if the statement, its targets, its location or its estimate
-   moved, then runs it at the plan's cap. A plan commits once, as the account that made it, within 15 minutes. The
-   commit answers the action's `output` beside `trust`: inside `output` are the job, its cost and what the change did.
+   The commit re-runs the dry run, refuses `PLAN_CHANGED` if the statement, its targets, its references, a referenced
+   view, materialized view or routine version, its location, its budget or its estimate moved, then runs it at the
+   plan's cap. A plan commits once, as the account that made it, within 15 minutes. The commit answers the action's `output` beside
+   `trust`: inside `output` are the job, its cost and what the change did.
 
 A script needs an explicit `maxBytes`. An admin plan needs a `reason` unless the plugin's admin option says otherwise.
 A save plan names the file and format; its commit writes the rows. A cancel plan names the job; its commit stops it.
-Each commit is its own permission action, so a saved "Always allow" for one never covers another.
+A revoke plan names the alias; its commit clears only that alias's local auth state. Each commit is its own permission
+action, so a saved "Always allow" for one never covers another. Non-local actions are confirmation-sensitive; `write`,
+`export`, `delete` and `admin` can spend and are irreversible, `share` and `cancel` are irreversible, and `save` and
+`revoke` are local. None is reversible, and previews change nothing.
 
 ## Sources
 
-Apps read this plugin through three declared sources. `bigquery.jobs` is an events feed of the jobs this account
-finished. `bigquery.saved` runs a query the plugin's `savedQueries` option names. `bigquery.query` runs the app's own
-SQL, sent with each read as `{ "sql": "SELECT …", "project": "…", "location": "…" }`; it is `private: false`, so a host
-may offer it through the owner's own access. All three go through the same guards as `query`: the dry run, the fence,
-the policy-tag rule and the byte cap. `bigquery.query` and `bigquery.saved` answer the `table` shape, at most 8 columns
-and 100 rows, and answer `UNAVAILABLE` rather than wait past about 23 seconds for their job.
+Apps read this plugin through three declared personal sources, all `private: true` with category `work`.
+`bigquery.jobs` is an events feed of the jobs this account finished, with the `bus` signal. `bigquery.saved` takes
+`params.name` for one saved query and requires a confirmed `queries` scope, an exact non-empty array of configured saved
+query names; the name is bound to the host-verified `"bigquery.saved.name"` capability, the plugin refuses a name outside
+the scope or configured saved queries, and `saved_list` honours the same scope when it is given. `bigquery.query` runs
+the app's own SQL and requires required `sql`, `project` and `location` params plus a confirmed scope pinning the exact
+opaque SQL text and exact scalar project and location; a missing key, array, string, extra key, broader value or
+different value is refused before any provider call, and account billing defaults never replace them. All three go
+through the same guards as `query`: the dry run, the fence, the policy-tag rule and the byte cap.
+`bigquery.query` and `bigquery.saved` answer the `table` shape, at most 8 columns and 100 rows, and answer
+`TOO_LARGE` or `UNAVAILABLE` rather than silently cut or wait past about 23 seconds for their job. Both sources declare
+`cost.class: "metered"` with unknown unit price; the answer's `cost.units` reports exact measured bytes billed and
+`cost.usd_micros` a list-price estimate, never a floored TiB count. `saved_read` and `query_read` ask on every call.
 
 ## Cost
 
-Every query bills the person's Google Cloud project, on demand about $6.25 per TiB scanned, first TiB a month free;
-cached reads are free. The plugin's cap bounds each job; a query whose cap cannot be bound needs a plan. The result says
-what Google actually billed. Read the `bytesBilled` line back to the person when a query was large.
+Every query bills the person's Google Cloud project. Google's BigQuery pricing page (checked 23 December 2026) lists
+on-demand at 6.25 USD per TiB scanned; the first TiB a month is free, reservations and flat-rate plans differ, and the
+invoice is authoritative. The plugin's cap bounds each job; a query whose cap cannot be bound needs a plan. Before a
+paid job runs, its whole byte cap is reserved atomically in the ledger; a ledger failure or an uncertain outcome keeps
+that reservation and tells the person to check `jobs` and reconcile the ledger. Never retry an uncertain job
+automatically. The result says what Google measured (`bytesBilled`) and clearly labels the separate list-price estimate
+(`costUsd`, `costBasis: "list-price-estimate"`). Read the `bytesBilled` line back to the person when a query was large.
 
 ## Errors and next steps
 
@@ -101,4 +135,4 @@ Every failure is `CODE: What happened. Next step: What to do.` The codes you wil
 | `INPUT_INVALID` | the input or the SQL is wrong; fix it and retry |
 | `PLAN_INVALID` / `PLAN_USED` | the plan expired or was spent; plan again |
 | `RATE_LIMITED` | wait a moment and retry |
-| `UNAVAILABLE` | Google did not answer, or the plugin failed; check `status` |
+| `UNAVAILABLE` | Google did not answer, the plugin failed, or a paid outcome is uncertain; check the job id and ledger before any retry, and never retry an uncertain job automatically |

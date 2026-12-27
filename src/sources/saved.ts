@@ -13,12 +13,18 @@
  *   silently cut;
  * - `saved_list` dry-runs each query with `jobs.query` (`dryRun: true`, free, the bind-time estimate) so the person sees
  *   the SQL and its estimate, not just its name.
+ * - the scope's `queries` is an exact non-empty array of configured saved query names; `params.name` names one of
+ *   them and is bound in the manifest to the host-verified `bigquery.saved.name` capability. The host checks that
+ *   exact name, account, confirmed scope and destination; this module still enforces that the name is in the
+ *   confirmed scope and runs that configured saved query's exact SQL.
  */
 import { BigQueryError } from "../domain/errors.js"
 import { usdFor } from "../guards/cost.js"
 import { settingsOf } from "../guards/settings.js"
+import { ownValue } from "../own.js"
 import { sourceError } from "./errors.js"
 import type { SourceDeps } from "./events.js"
+import { parseScope } from "./scope.js"
 import { cut, DEFAULT_MAX_BYTES, nameOf, readTable, type SnapshotAnswer, SOURCE_SECONDS } from "./table.js"
 
 /**
@@ -26,24 +32,38 @@ import { cut, DEFAULT_MAX_BYTES, nameOf, readTable, type SnapshotAnswer, SOURCE_
  */
 const NON_CACHEABLE = /\bCURRENT_(?:DATE|DATETIME|TIME|TIMESTAMP)\b|\bRAND\s*\(|\bGENERATE_UUID\s*\(|\bSESSION_USER\b/i
 
-/** Whether a name is inside the confirmed scope's `queries`; no scope is the whole source. */
-function inScope(name: string, scope: Readonly<Record<string, string | readonly string[]>> | undefined): boolean {
-  if (scope === undefined) return true
-  const queries = scope["queries"]
-  if (queries === undefined) return true
-  return (typeof queries === "string" ? [queries] : queries).includes(name)
+/** The selected saved-query names from a validated scope; every one must exist in the plugin's savedQueries option. */
+function selectedQueries(deps: SourceDeps, scope: unknown, allowAbsent: boolean): readonly string[] | undefined {
+  const parsed = parseScope(scope, { source: "bigquery.saved", keys: [{ key: "queries", kind: "set" }], allowAbsent })
+  if (parsed === undefined) return undefined
+  const names = parsed["queries"] as readonly string[]
+  for (const name of names) {
+    if (ownValue(deps.options.savedQueries, name) === undefined) {
+      throw sourceError(
+        "INPUT_INVALID",
+        `The saved query scope names ${nameOf(name)}, which is not a configured saved query.`,
+        "Choose only names saved_list offers, or add the query to the plugin's savedQueries option.",
+      )
+    }
+  }
+  return names
 }
 
 /**
  * `saved_read`: one saved query, through the read path, as the registry's table. A consumer sends the confirmed scope
- * with the read (contract L2: `{ source, account, scope, params }`); a name outside its `queries` is refused before
- * anything runs.
+ * with the read (contract L2: `{ source, account, scope, params }`); the scope is required, its exact `queries` array
+ * must name only configured saved queries, and it must include the requested name before anything runs. The selected
+ * saved query's configured SQL is the statement that runs, so the confirmed name keeps the underlying query identity.
  */
-export async function savedRead(deps: SourceDeps, name: string, scope?: Readonly<Record<string, string | readonly string[]>>): Promise<SnapshotAnswer> {
-  if (!inScope(name, scope)) {
+export async function savedRead(deps: SourceDeps, name: string, scope?: unknown): Promise<SnapshotAnswer> {
+  if (typeof name !== "string" || name.length === 0 || name.length > 64) {
+    throw sourceError("INPUT_INVALID", "The saved query name is outside the source's length limit.", "Pass a saved query name of 1 to 64 characters.")
+  }
+  const selected = selectedQueries(deps, scope, false)!
+  if (!selected.includes(name)) {
     throw sourceError("INPUT_INVALID", `The saved query ${nameOf(name)} is outside the queries this read was confirmed for.`, "Read one of the queries the source's scope names, or confirm the source again with this one.")
   }
-  const saved = deps.options.savedQueries[name]
+  const saved = ownValue(deps.options.savedQueries, name)
   if (saved === undefined) {
     throw sourceError(
       "INPUT_INVALID",
@@ -69,8 +89,12 @@ export async function savedRead(deps: SourceDeps, name: string, scope?: Readonly
   })
 }
 
-/** A price as a person reads it. */
-const formatUsd = (value: number) => `$${value.toFixed(value < 0.01 ? 4 : 2)}`;
+/** A price estimate as a person reads it; never rounds a tiny positive estimate to a zero placeholder. */
+const formatUsd = (value: number) => {
+  if (value === 0) return "$0";
+  if (value < 0.0001) return `$${Number(value.toPrecision(2))}`;
+  return `$${value.toFixed(value < 0.01 ? 4 : 2)}`;
+};
 
 /** One option `saved_list` offers: the name, and the query it runs. */
 export interface SavedOption {
@@ -84,10 +108,12 @@ export interface SavedListAnswer {
 }
 
 /** The bind-time suggestion: each saved query with its SQL and a free `jobs.query` dry run's estimate. */
-export async function savedList(deps: SourceDeps): Promise<SavedListAnswer> {
+export async function savedList(deps: SourceDeps, scope?: unknown): Promise<SavedListAnswer> {
   const settings = settingsOf(deps.options, deps.account);
+  const selected = selectedQueries(deps, scope, true);
+  const entries = Object.entries(deps.options.savedQueries).filter(([name]) => selected === undefined || selected.includes(name));
   const options: SavedOption[] = [];
-  for (const [name, saved] of Object.entries(deps.options.savedQueries).slice(0, 64)) {
+  for (const [name, saved] of entries.slice(0, 64)) {
     const project = saved.project ?? settings.billingProject;
     let estimate: { readonly statementType?: string; readonly totalBytesProcessed?: number } | undefined;
     if (project !== undefined) {
@@ -107,7 +133,7 @@ export async function savedList(deps: SourceDeps): Promise<SavedListAnswer> {
       }
     }
     const bytes = estimate?.totalBytesProcessed;
-    const cost = bytes !== undefined ? ` — ${formatUsd(usdFor(bytes, deps.options))}` : "";
+    const cost = bytes !== undefined ? ` - estimate ${formatUsd(usdFor(bytes, deps.options))} (list price)` : "";
     options.push({ id: name, label: cut(`${name}: ${saved.sql.replace(/\s+/g, " ") || "(no SQL)"}${cost}`, 190) });
   }
   return { options };

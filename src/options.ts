@@ -135,14 +135,46 @@ export function accountsOf(options: Pick<Options, "accounts">): Readonly<Record<
 /** The dataset id pattern, re-exported for the fence. */
 export { DATASET_ID };
 
-const EXAMPLE = `"plugins": [{ "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.7", "options": { "access": "ask-changes" } }]`;
+const EXAMPLE = `"plugins": [{ "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta", "options": { "access": "ask-changes" } }]`;
+
+const SAVED_PROTO_KEY = "__proto__";
+
+/**
+ * Zod's record parser strips `__proto__` so an input cannot reach an assignment setter. Keep an explicitly configured
+ * own saved-query key under a safe placeholder during validation and restore it as an own data property afterwards.
+ */
+function preserveOwnProtoSaved(raw: unknown): { readonly input: unknown; readonly placeholder?: string } {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return { input: raw };
+  const options = raw as Record<string, unknown>;
+  const saved = options["savedQueries"];
+  if (typeof saved !== "object" || saved === null || Array.isArray(saved) || !Object.hasOwn(saved, SAVED_PROTO_KEY)) return { input: raw };
+  let placeholder = "__proto_saved_query__";
+  while (Object.hasOwn(saved, placeholder)) placeholder = `${placeholder}_`;
+  const copy: Record<string, unknown> = {};
+  for (const key of Object.keys(saved)) {
+    const value = (saved as Record<string, unknown>)[key];
+    if (key === SAVED_PROTO_KEY) Object.defineProperty(copy, placeholder, { value, enumerable: true, writable: true, configurable: true });
+    else copy[key] = value;
+  }
+  return { input: { ...options, savedQueries: copy }, placeholder };
+}
 
 /** The options, parsed with their defaults, or `OPTIONS_INVALID` named by its path. */
 export function loadOptions(raw: unknown): Options {
-  const result = OptionsSchema.safeParse(raw ?? {});
-  if (result.success) return result.data;
+  const prepared = preserveOwnProtoSaved(raw ?? {});
+  const result = OptionsSchema.safeParse(prepared.input);
+  if (result.success) {
+    if (prepared.placeholder !== undefined) {
+      const savedQueries = result.data.savedQueries as Record<string, Options["savedQueries"][string]>;
+      const value = savedQueries[prepared.placeholder];
+      delete savedQueries[prepared.placeholder];
+      if (value !== undefined) Object.defineProperty(savedQueries, SAVED_PROTO_KEY, { value, enumerable: true, writable: true, configurable: true });
+    }
+    return result.data;
+  }
   const issue = result.error.issues[0];
-  const path = issue?.code === "unrecognized_keys" ? [...issue.path, issue.keys[0]].join(".") : issue?.path.join(".");
+  const issuePath = prepared.placeholder === undefined ? issue?.path : issue?.path.map((part) => (part === prepared.placeholder ? SAVED_PROTO_KEY : part));
+  const path = issue?.code === "unrecognized_keys" ? [...(issuePath ?? []), issue.keys[0]].join(".") : issuePath?.join(".");
   const message = issue?.code === "unrecognized_keys" ? "this option does not exist" : (issue?.message ?? "invalid value");
   throw new BigQueryError("OPTIONS_INVALID", path ? `Invalid plugin option "${path}": ${message}` : `Invalid plugin options: ${message}`, `Fix the plugin's options in opencode.json, for example ${EXAMPLE}`);
 }
