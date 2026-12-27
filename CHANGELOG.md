@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.0.0-beta.2 (2026-12-27)
+
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.3, commit `adf52f959f68bab604d8a28c457f7d60a1517986`.
+- **Tests:** adds coverage for approving `admin`, `delete`, `export`, `save`, `share` and `write` through the host question, verifying each runs once and a repeated commit replays without running again.
+- **Release workflow:** updates the pinned `reusable-plugin-release.yml` commit.
+
 ## 0.0.0-beta.1 (2026-12-27)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.2, commit `e6eb2d0715665d27fbe5f921171c5de224d2c3bd`.

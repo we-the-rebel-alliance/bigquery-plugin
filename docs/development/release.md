@@ -1,9 +1,9 @@
 # Release
 
-`v0.0.0-beta.1` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
+`v0.0.0-beta.2` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
 `.github/workflows/release.yml`, which calls the org's reusable plugin release pinned to the reviewed workflow commit.
 Releases are not published to npm; a consumer pins the tag, as
-`github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.1` does.
+`github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.2` does.
 
 ## What a Release carries
 
