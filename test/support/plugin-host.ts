@@ -28,6 +28,12 @@ export interface PluginHostOptions {
   /** Called for each permission assert; resolves for an answered ask and throws for a declined one. */
   readonly assert?: (input: AssertRecord) => Promise<void> | void;
   readonly store?: Map<string, unknown>;
+  readonly prepare?: (stateDir: string) => void;
+  readonly connection?: {
+    readonly active: (integrationID: string) => Promise<unknown>;
+    readonly resolve: (connection: unknown) => Promise<unknown>;
+  };
+  readonly wrapFetch?: (inner: typeof globalThis.fetch) => typeof globalThis.fetch;
 }
 
 export interface PluginHost {
@@ -57,10 +63,11 @@ export async function pluginHost(input: PluginHostOptions = {}): Promise<PluginH
   const originalToken = process.env[TOKEN_ENV];
   const originalState = process.env.XDG_STATE_HOME;
   const originalData = process.env.XDG_DATA_HOME;
-  globalThis.fetch = google.fetch;
+  globalThis.fetch = input.wrapFetch ? input.wrapFetch(google.fetch) : google.fetch;
   process.env[TOKEN_ENV] = TEST_TOKEN;
   process.env.XDG_STATE_HOME = join(scratch, "state");
   process.env.XDG_DATA_HOME = join(scratch, "data");
+  input.prepare?.(join(scratch, "state", "bigquery-plugin"));
   const context = {
     app: { name: "opencode", version: "2.6.7" },
     location: { directory: scratch },
@@ -117,7 +124,7 @@ export async function pluginHost(input: PluginHostOptions = {}): Promise<PluginH
       },
     },
     integration: {
-      connection: {
+      connection: input.connection ?? {
         async active() {
           return undefined;
         },

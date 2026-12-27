@@ -1,6 +1,9 @@
 // The metered read-class plan_query -> run_query pair, outside the declared actions: byte, budget and target checks,
 // SQL placeholders, denied exports, oversized results, and the fresh ask over the real registered RPC.
 import { describe, expect, test } from "vitest";
+import { signInMetadata } from "../../src/auth/credential.js";
+import { generateKey, writeKey } from "../../src/auth/keys.js";
+import { SCOPES, scopesFor } from "../../src/domain/levels.js";
 import { sessionHash } from "../../src/guards/session.js";
 import { PROJECT } from "../support/google.js";
 import { harness, testCall } from "../support/harness.js";
@@ -251,6 +254,88 @@ describe("plan_query and run_query", () => {
       expect(new Set(asked.asserts.map((entry) => entry.action))).toEqual(new Set(["bigquery.plan_cancel", "bigquery.cancel", "bigquery.plan_revoke", "bigquery.revoke", "bigquery.plan_export", "bigquery.export"]));
     } finally {
       await asked.close();
+    }
+  });
+
+  test("admin, delete, export, save, share and write run once when approved through the host question and replay without running again", async () => {
+    const cases = [
+      { preview: "plan_admin", commit: "admin", input: { sql: `CREATE RESERVATION \`${PROJECT}.us.daily\``, reason: "example-reason" } },
+      { preview: "plan_delete", commit: "delete", input: { sql: `DELETE FROM \`${PROJECT}.sales.orders\` WHERE order_id = 1` } },
+      { preview: "plan_export", commit: "export", input: { sql: EXPORT } },
+      { preview: "plan_save", commit: "save", input: { jobId: JOB, path: ".bigquery/results/results.jsonl", format: "jsonl", overwrite: true } },
+      { preview: "plan_share", commit: "share", input: { sql: `GRANT \`roles/bigquery.dataViewer\` ON TABLE \`${PROJECT}.sales.orders\` TO "domain:example.test"` } },
+      { preview: "plan_write", commit: "write", input: { sql: `CREATE TABLE \`${PROJECT}.sales.copy\` (id INT64)` } },
+    ] as const;
+    const key = generateKey();
+    const scopes = scopesFor("write");
+    const metadata = signInMetadata({
+      record: {
+        version: 1,
+        level: "write",
+        acknowledged: true,
+        binding: "bound",
+        keyId: key.keyId,
+        email: "example-user@example.test",
+        signedInAt: new Date(NOW).toISOString(),
+      },
+      client: { client: { clientId: "example-client.apps.googleusercontent.com" }, source: "account" },
+      scopes,
+    });
+    const host = await pluginHost({
+      options: {
+        access: "ask-changes",
+        accounts: { work: { mode: "interactive", billingProject: PROJECT } },
+      },
+      prepare(stateDir) {
+        writeKey(stateDir, "work", key);
+      },
+      connection: {
+        async active(integrationID) {
+          return integrationID === "bigquery-work" ? { type: "credential", id: "example-conn" } : undefined;
+        },
+        async resolve() {
+          return {
+            type: "oauth",
+            refresh: "example-refresh-token",
+            metadata,
+          };
+        },
+      },
+      wrapFetch(inner) {
+        return async (url, init) => {
+          if (String(url) === "https://oauth2.googleapis.com/token") {
+            return Response.json({
+              access_token: "example-access-token",
+              expires_in: 3600,
+              scope: [SCOPES.openid, SCOPES.email, SCOPES.bigquery, SCOPES.writeMarker].join(" "),
+            });
+          }
+          return inner(url, init);
+        };
+      },
+    });
+    try {
+      for (const entry of cases) {
+        const planned = (await host.call(entry.preview, entry.input)) as { planId: string };
+        const requestsBefore = host.google.requests.length;
+        const jobsBefore = jobRequests(host.google.requests).length;
+        const first = (await host.call(entry.commit, { planId: planned.planId })) as Record<string, unknown>;
+        expect(host.asserts.some((asserted) => asserted.action === `bigquery.${entry.commit}`), entry.commit).toBe(true);
+        const requestsAfterFirst = host.google.requests.length;
+        const jobsAfterFirst = jobRequests(host.google.requests).length;
+        if (entry.commit === "save") {
+          expect(requestsAfterFirst, entry.commit).toBeGreaterThan(requestsBefore);
+          expect(jobsAfterFirst, entry.commit).toBe(jobsBefore);
+        } else {
+          expect(jobsAfterFirst, entry.commit).toBe(jobsBefore + 1);
+        }
+        const repeated = (await host.call(entry.commit, { planId: planned.planId })) as Record<string, unknown>;
+        expect(repeated, entry.commit).toEqual(first);
+        expect(host.google.requests.length, entry.commit).toBe(requestsAfterFirst);
+        expect(jobRequests(host.google.requests).length, entry.commit).toBe(jobsAfterFirst);
+      }
+    } finally {
+      await host.close();
     }
   });
 });
