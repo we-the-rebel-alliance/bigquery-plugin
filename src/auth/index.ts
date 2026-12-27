@@ -180,6 +180,7 @@ class BigQueryAuth implements AuthPort {
       if (!refreshToken) {
         throw new BigQueryError("AUTH_REQUIRED", UNAVAILABLE_SIGN_IN(alias), `Run /connect and choose ${this.name(alias)} to sign in again.`);
       }
+      let staleRevoked = false;
       try {
         const answer = await refreshAccessToken({
           refreshToken,
@@ -191,8 +192,7 @@ class BigQueryAuth implements AuthPort {
           signal,
         });
         if ((this.state.revokeGeneration.get(alias) ?? 0) !== revokeGen || isCredentialRevoked(this.state, alias, keyId, connectionId)) {
-          this.state.tokens.delete(alias);
-          this.state.refreshed.delete(id);
+          staleRevoked = true;
           throw new BigQueryError("AUTH_REQUIRED", `The Google sign-in for ${alias} has been revoked`, `Run /connect and choose ${this.name(alias)} to sign in again.`);
         }
         if (answer.nonce !== undefined) this.state.nonces.set(keyId, answer.nonce);
@@ -205,11 +205,11 @@ class BigQueryAuth implements AuthPort {
         this.state.tokens.set(alias, refreshed);
         return refreshed;
       } catch (error) {
-        // A failed refresh leaves no confirmed answer: level() must refresh again or refuse, never repeat the last
-        // successful scope list as if it were current.
-        this.state.tokens.delete(alias);
+        // A failed refresh leaves no confirmed answer for this keyId without evicting a newer sign-in's cached token.
+        if (this.state.tokens.get(alias)?.keyId === keyId) this.state.tokens.delete(alias);
         this.state.refreshed.delete(id);
-        if (error instanceof BigQueryError && error.code === "AUTH_REQUIRED") {
+        const superseded = staleRevoked || (this.state.revokeGeneration.get(alias) ?? 0) !== revokeGen;
+        if (!superseded && error instanceof BigQueryError && error.code === "AUTH_REQUIRED") {
           const host = this.state.host;
           if (host) await reportNeedsSignIn(host, integrationIdFor(alias), connection, error.detail);
         }
@@ -452,12 +452,15 @@ export async function hasPersistedSignIn(
   keyId: string,
   isCurrent?: () => boolean,
 ): Promise<boolean> {
+  const state = authState(options, stateDir);
+  const revokeGen = state.revokeGeneration.get(alias) ?? 0;
   const integrationID = integrationIdFor(alias);
   const found = await activeCredential(authHost(context), integrationID);
   if (!found) return false;
   if (readSignIn(found.credential.metadata)?.record.keyId !== keyId) return false;
+  if ((state.revokeGeneration.get(alias) ?? 0) !== revokeGen) return false;
   if (isCurrent !== undefined && !isCurrent()) return false;
-  confirmPersistedKeyId(authState(options, stateDir), alias, keyId);
+  confirmPersistedKeyId(state, alias, keyId);
   return true;
 }
 
@@ -493,6 +496,7 @@ function completeSignIn(input: { readonly alias: string; readonly level: Level; 
 
 /** The host's refresh callback: a DPoP refresh from the credential itself, with the client and key it stored. */
 async function refreshSignIn(input: { readonly alias: string; readonly name: string; readonly credential: HostCredential; readonly state: AuthState; readonly fetch: typeof globalThis.fetch; readonly now: () => number }): Promise<HostCredential> {
+  const revokeGen = input.state.revokeGeneration.get(input.alias) ?? 0;
   const stored = readSignIn(input.credential.metadata);
   if (!stored) {
     throw new BigQueryError("AUTH_REQUIRED", `The stored Google sign-in for ${input.alias} has no sign-in record`, `Run /connect and choose ${input.name} to sign in again.`);
@@ -506,7 +510,6 @@ async function refreshSignIn(input: { readonly alias: string; readonly name: str
   if (revokedWithoutConn || isCredentialRevoked(input.state, input.alias, stored.record.keyId, connectionId)) {
     throw new BigQueryError("AUTH_REQUIRED", `The Google sign-in for ${input.alias} has been revoked`, `Run /connect and choose ${input.name} to sign in again.`);
   }
-  const revokeGen = input.state.revokeGeneration.get(input.alias) ?? 0;
   const key = readKey(input.state.stateDir, input.alias, stored.record.keyId);
   if (!key) {
     throw new BigQueryError("AUTH_REQUIRED", `The DPoP key for ${input.alias} is missing, so its sign-in cannot be refreshed`, `Run /connect and choose ${input.name} to sign in again.`);

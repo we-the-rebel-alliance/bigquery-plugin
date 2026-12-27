@@ -307,6 +307,33 @@ describe("owner identity, cursor binding and plan/commit swap refusal", () => {
       expect(await hasPersistedSignIn(fakeAuthContext, options, "/tmp/bigquery-revoke-state", "work", "key-fresh-4", () => false)).toBe(false);
       await expect(auth.identity("work", new AbortController().signal)).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
 
+      // An in-flight hasPersistedSignIn poll must refuse to confirm when revoke() starts while active() is suspended,
+      // even if isCurrent() still returns true because onRevoked has not run yet.
+      let releasePollActive!: () => void;
+      const origPollActive = fakeAuthContext.integration.connection.active;
+      let firstPoll = true;
+      fakeAuthContext.integration.connection.active = async () => {
+        if (firstPoll) {
+          firstPoll = false;
+          await new Promise<void>((resolve) => {
+            releasePollActive = resolve;
+          });
+        }
+        return { id: "conn-1", type: "oauth" };
+      };
+      const pollPromise = hasPersistedSignIn(fakeAuthContext, options, "/tmp/bigquery-revoke-state", "work", "key-fresh-4", () => true);
+      const origResolve = fakeAuthContext.integration.connection.resolve;
+      fakeAuthContext.integration.connection.resolve = async () => {
+        throw new Error("transient resolve failure");
+      };
+      const revokePromise = (method.revoke as () => Promise<void>)();
+      releasePollActive();
+      expect(await pollPromise).toBe(false);
+      await revokePromise;
+      fakeAuthContext.integration.connection.active = origPollActive;
+      fakeAuthContext.integration.connection.resolve = origResolve;
+      await expect(auth.identity("work", new AbortController().signal)).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+
       // Direct host refresh() must also refuse under conn:<id>, both when host.active() matches and when it returns undefined.
       const refresh = method.refresh as (cred: typeof fourthCredential) => Promise<typeof fourthCredential>;
       await expect(refresh(fourthCredential)).rejects.toMatchObject({ code: "AUTH_REQUIRED" });

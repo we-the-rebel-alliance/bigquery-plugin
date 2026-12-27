@@ -32,6 +32,10 @@ export default Plugin.define({
       let skillsSync: SkillsSync | undefined;
       let skillSurface: QuietSurface | undefined;
       let pendingSkillsSync = false;
+      const scheduleSkillsSync = (): void => {
+        if (skillsSync !== undefined) skillsSync.sync();
+        else pendingSkillsSync = true;
+      };
       let disposed = false;
       const signInSequence = new Map<string, number>();
       const pendingTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -61,8 +65,7 @@ export default Plugin.define({
             if (disposed || signInSequence.get(alias) !== seq) return;
             if (await hasPersistedSignIn(authCtx, options, stateDir, alias, keyId, () => !disposed && signInSequence.get(alias) === seq)) {
               if (!disposed && signInSequence.get(alias) === seq) {
-                if (skillsSync !== undefined) skillsSync.sync();
-                else pendingSkillsSync = true;
+                scheduleSkillsSync();
               }
               return;
             }
@@ -80,7 +83,7 @@ export default Plugin.define({
         onSignedIn: refreshAfterSignIn,
         onAccountRevoked: (alias) => {
           signInSequence.set(alias, (signInSequence.get(alias) ?? 0) + 1);
-          skillsSync?.sync();
+          scheduleSkillsSync();
         },
         beforeAccountRemoved: (alias) => captureRevokeSnapshot(context as unknown as AuthContext, options, alias),
         onAccountRemoved: async (alias, snapshot) => {
@@ -88,7 +91,7 @@ export default Plugin.define({
           await revokeAliasAuth(context as unknown as AuthContext, options, stateDir, alias, snapshot);
         },
         onAccountsChanged: () => {
-          skillsSync?.sync();
+          scheduleSkillsSync();
         },
       });
       disposers.push(() => accounts.dispose());
@@ -125,7 +128,7 @@ export default Plugin.define({
         revokeAccount: async (alias) => {
           signInSequence.set(alias, (signInSequence.get(alias) ?? 0) + 1);
           await revokeAliasAuth(context as unknown as AuthContext, options, stateDir, alias);
-          skillsSync?.sync();
+          scheduleSkillsSync();
         },
       });
       const grant = grantWiring(context, packageFile.name, stateDir);
