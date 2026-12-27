@@ -108,6 +108,8 @@ interface Item {
   readonly statementType?: string
   readonly billed?: number
   readonly ocTool?: string
+  readonly datasetId?: string
+  readonly tableId?: string
 }
 
 type Gap = NonNullable<EventsListResult["gap"]>
@@ -128,6 +130,7 @@ function itemOf(status: JobStatus, project: string): Item | undefined {
     ...(status.statementType !== undefined ? { statementType: status.statementType } : {}),
     ...(status.totalBytesBilled !== undefined ? { billed: status.totalBytesBilled } : {}),
     ...(status.labels?.oc_tool !== undefined ? { ocTool: status.labels.oc_tool } : {}),
+    ...(status.referencedTables?.[0] !== undefined ? { datasetId: status.referencedTables[0].datasetId, tableId: status.referencedTables[0].tableId } : {}),
   }
 }
 
@@ -236,8 +239,10 @@ function projectsOf(deps: SourceDeps, scope: Scope | undefined): readonly string
     }
     return [project]
   }
-  const values = Array.isArray(named) ? named : [named]
-  const projects = [...new Set(values.map(String))].sort()
+  if (!Array.isArray(named) || named.length === 0 || named.some((item: unknown) => typeof item !== "string" || item.length === 0)) {
+    throw sourceError("INPUT_INVALID", "The scope's projects is not an exact non-empty list of project ids.", "Pass scope.projects as an array of project ids, never as one string.")
+  }
+  const projects = [...new Set(named as readonly string[])].sort()
   for (const project of projects) {
     if (!PROJECT_ID.test(project)) {
       throw sourceError("INPUT_INVALID", "A project in the scope is not a Google Cloud project id.", "Pass project ids such as my-project-1234 in scope.projects.")
@@ -260,7 +265,7 @@ function consoleUrl(item: Item): string | null {
 /** The title, from the listing alone. The type is provider text, so it reaches the secret screen like any title. */
 function titleOf(item: Item): string {
   const type = item.statementType !== undefined && item.statementType.length > 0 ? item.statementType.slice(0, 64) : "Job"
-  return item.billed === undefined ? type : `${type} — ${formatBytes(item.billed)} billed`
+  return item.billed === undefined ? type : `${type}: ${formatBytes(item.billed)} billed`
 }
 
 /** A location name as words: Google's text, shown only when it is location-shaped. */
@@ -271,6 +276,13 @@ const locationWords = (locations: readonly string[]): string => {
 
 /** A page of the source, before the contract's envelope. */
 export async function eventsPage(deps: SourceDeps, input: unknown): Promise<EventsListResult> {
+  const raw = input !== null && typeof input === "object" && !Array.isArray(input) ? (input as Record<string, unknown>) : undefined
+  if (raw !== undefined && Object.hasOwn(raw, "scope")) {
+    const scope = raw["scope"]
+    if (scope === null || typeof scope !== "object" || Array.isArray(scope) || Object.keys(scope).length === 0) {
+      throw sourceError("INPUT_INVALID", "The events_list scope must name one or more projects.", "Pass scope.projects with the project ids to read, or omit scope for the whole source.")
+    }
+  }
   const parsed = parseEventsListInput(input, { scopeKeys: ["projects"] })
   if (!parsed.ok) {
     throw sourceError("INPUT_INVALID", `The events_list input is invalid: ${parsed.problems.join("; ")}`, "Pass source, account, since, cursor, limit or scope.projects as the source's descriptor describes them.")
@@ -404,6 +416,13 @@ export async function eventsPage(deps: SourceDeps, input: unknown): Promise<Even
       url: consoleUrl(item),
       labels: [item.statementType, "DONE", item.ocTool].filter((label): label is string => typeof label === "string" && label.length > 0),
       actors: [{ role: "author", id: owner.id }],
+      ids: {
+        jobId: item.jobId,
+        projectId: item.project,
+        ...(item.location.length > 0 ? { location: item.location } : {}),
+        ...(item.datasetId !== undefined ? { datasetId: item.datasetId } : {}),
+        ...(item.tableId !== undefined ? { tableId: item.tableId } : {}),
+      },
     })
     const screened = screenEvents([event], { ownedBy: () => true })
     if (screened.refused.length > 0) {

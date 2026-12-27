@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, test } from "vitest";
+import { authorizationInstructions, integrationIdFor, signInScopes } from "../../src/auth/form.js";
 import { authorizeGoogle } from "../../src/auth/google.js";
 import { resolveRedirect } from "../../src/auth/redirect.js";
 import { scopesFor } from "../../src/domain/levels.js";
@@ -8,6 +9,24 @@ describe("sign-in page", () => {
   test("the two sign-in levels explain every requested scope", () => {
     const descriptions = JSON.parse(readFileSync(new URL("../../presentation.v1.json", import.meta.url), "utf8")).connection.scopeDescriptions;
     for (const scope of [...scopesFor("read"), ...scopesFor("write")]) expect(descriptions[scope]).toBeTruthy();
+  });
+
+  test("alias changes derive each integration id and requested scopes, with extra scopes listed once", () => {
+    expect(integrationIdFor("default")).toBe("bigquery");
+    expect(integrationIdFor("work")).toBe("bigquery-work");
+    expect(integrationIdFor("personal")).toBe("bigquery-personal");
+    expect(integrationIdFor("not an alias!")).toBe("bigquery-account");
+    expect(signInScopes("read")).toEqual(scopesFor("read"));
+    expect(signInScopes("write", ["https://www.googleapis.com/auth/drive.readonly", scopesFor("read")[0]!])).toEqual([
+      ...scopesFor("write"),
+      "https://www.googleapis.com/auth/drive.readonly",
+    ]);
+    const instructions = authorizationInstructions("work", "write", ["https://www.googleapis.com/auth/drive.readonly"]);
+    expect(instructions).toContain("for work with Read and write access");
+    expect(instructions).toContain("Read and write");
+    expect(instructions).toContain("https://www.googleapis.com/auth/bigquery.insertdata");
+    expect(instructions).toContain("https://www.googleapis.com/auth/drive.readonly");
+    expect(instructions).not.toContain("undefined");
   });
 
   test("the successful exchange is a receipt until the host checks the account", async () => {

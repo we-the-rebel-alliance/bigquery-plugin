@@ -93,6 +93,7 @@ export interface TableInfo {
   readonly tableReference: TableReference
   readonly type?: "TABLE" | "VIEW" | "MATERIALIZED_VIEW" | "EXTERNAL" | "SNAPSHOT" | string
   readonly location?: string
+  readonly etag?: string
   readonly numBytes?: string
   readonly numRows?: string
   readonly lastModifiedTime?: string
@@ -115,6 +116,8 @@ export interface TableInfo {
 /** The parts of the Routine resource expansion reads. */
 export interface RoutineInfo {
   readonly routineReference: RoutineReference
+  readonly etag?: string
+  readonly lastModifiedTime?: string
   readonly routineType?: string
   readonly language?: "SQL" | "JAVASCRIPT" | "PYTHON" | "JAVA" | "SCALA" | string
   readonly definitionBody?: string

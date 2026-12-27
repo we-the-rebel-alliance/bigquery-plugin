@@ -56,7 +56,7 @@
                     "id": "bigquery:account:work"
                   }
                 ],
-                "title": "SELECT — 1 MiB billed",
+                "title": "SELECT: 1 MiB billed",
                 "text": "",
                 "url": "https://console.cloud.google.com/bigquery?project=alpha-analytics&j=oc_00000000-0000-4000-8000-000000000001&page=job_details&location=US",
                 "labels": [
@@ -64,7 +64,12 @@
                   "DONE",
                   "query"
                 ],
-                "hash": "sha256:fd8330a878cb83b47e437219d40fa81239f8197036eb25d2707df9082d9e20fd"
+                "ids": {
+                  "jobId": "oc_00000000-0000-4000-8000-000000000001",
+                  "projectId": "alpha-analytics",
+                  "location": "US"
+                },
+                "hash": "sha256:fcc5b6174ddab4676ceccf4bfc35abb3fa10bebdc87dbddc6b23802b7bdd045b"
               },
               {
                 "source": "jobs",
@@ -79,7 +84,7 @@
                     "id": "bigquery:account:work"
                   }
                 ],
-                "title": "CREATE_TABLE — 0 B billed",
+                "title": "CREATE_TABLE: 0 B billed",
                 "text": "",
                 "url": "https://console.cloud.google.com/bigquery?project=alpha-analytics&j=oc_00000000-0000-4000-8000-000000000002&page=job_details&location=US",
                 "labels": [
@@ -87,7 +92,12 @@
                   "DONE",
                   "write"
                 ],
-                "hash": "sha256:4281744ab5021fae14196c37f213b6833d3b3a3630bcf8e5b5e5a1512557b51a"
+                "ids": {
+                  "jobId": "oc_00000000-0000-4000-8000-000000000002",
+                  "projectId": "alpha-analytics",
+                  "location": "US"
+                },
+                "hash": "sha256:f002f43d994b7598b147125742b9d86f7ec5becb3977a7a97dd8de53ba7c46d0"
               }
             ],
             "cursor": "eyJ2IjoyLCJzIjoiam9icyIsImIiOiI4OGNmODgzN2QyOTYwNWFlIiwiZSI6MTc5NTE2NTA4MDAwMCwiZiI6MTc5NTE2NTA4MDAwMH0",
@@ -124,7 +134,7 @@
                     "id": "bigquery:account:personal"
                   }
                 ],
-                "title": "SELECT — 1 MiB billed",
+                "title": "SELECT: 1 MiB billed",
                 "text": "",
                 "url": "https://console.cloud.google.com/bigquery?project=alpha-analytics&j=oc_00000000-0000-4000-8000-000000000001&page=job_details&location=US",
                 "labels": [
@@ -132,7 +142,12 @@
                   "DONE",
                   "query"
                 ],
-                "hash": "sha256:8b5b20e344df53e3eb3f39dfaa5694f402c0ff25a72310e0030aaf4e8db5fdd8"
+                "ids": {
+                  "jobId": "oc_00000000-0000-4000-8000-000000000001",
+                  "projectId": "alpha-analytics",
+                  "location": "US"
+                },
+                "hash": "sha256:1281bb0057db2225e2622c9e561df1295df167c178c58f5c6c11241024ce942d"
               },
               {
                 "source": "jobs",
@@ -147,7 +162,7 @@
                     "id": "bigquery:account:personal"
                   }
                 ],
-                "title": "CREATE_TABLE — 0 B billed",
+                "title": "CREATE_TABLE: 0 B billed",
                 "text": "",
                 "url": "https://console.cloud.google.com/bigquery?project=alpha-analytics&j=oc_00000000-0000-4000-8000-000000000002&page=job_details&location=US",
                 "labels": [
@@ -155,7 +170,12 @@
                   "DONE",
                   "write"
                 ],
-                "hash": "sha256:60f5be1bd42bd56a66d1612aa3e044f496eaf872a3b6d288dc048dc5337e52be"
+                "ids": {
+                  "jobId": "oc_00000000-0000-4000-8000-000000000002",
+                  "projectId": "alpha-analytics",
+                  "location": "US"
+                },
+                "hash": "sha256:9d38a6abd4f07f9efc9cec51abef7bc11490a970ca1bfaddbbac120f80d90f54"
               }
             ],
             "cursor": "eyJ2IjoyLCJzIjoiam9icyIsImIiOiI5Nzc0MmQ0N2E1YzUwMDJkIiwiZSI6MTc5NTE2NTA4MDAwMCwiZiI6MTc5NTE2NTA4MDAwMH0",
@@ -244,11 +264,11 @@
           "cost": {
             "units": [
               {
-                "per": "tib",
-                "count": 0
+                "per": "byte",
+                "count": 1048576
               }
             ],
-            "usd": 5.9604644775390625e-06
+            "usd_micros": 6
           },
           "trust": "untrusted"
         }
@@ -269,7 +289,7 @@
           "options": [
             {
               "id": "revenue",
-              "label": "revenue: SELECT order_date, total FROM `alpha-analytics.sales.orders` ORDER BY order_date — $0.0000"
+              "label": "revenue: SELECT order_date, total FROM `alpha-analytics.sales.orders` ORDER BY order_date - estimate $0.000006 (list price)"
             }
           ]
         }
@@ -310,11 +330,11 @@
           "cost": {
             "units": [
               {
-                "per": "tib",
-                "count": 0
+                "per": "byte",
+                "count": 1048576
               }
             ],
-            "usd": 5.9604644775390625e-06
+            "usd_micros": 6
           },
           "trust": "untrusted"
         }
@@ -338,14 +358,12 @@
     ],
     "status": {
       "name": "bigquery",
-      "version": "0.0.7",
+      "version": "0.0.0-beta",
       "host": {
-        "version": "2.6.4",
-        "range": ">=2.5.1 <2.7.0",
-        "tested": [
-          "2.6.4",
-          "2.5.1"
-        ]
+        "version": "2.6.7",
+        "range": "2.6.7",
+        "tested": [],
+        "note": "OpenCode 2.6.7 is the supported target for bigquery, and has not been recorded as tested yet."
       },
       "state": "ready",
       "accounts": [
@@ -371,6 +389,9 @@
             "kind": "plan",
             "category": "write",
             "statementType": "CREATE_TABLE",
+            "sql": "CREATE TABLE `alpha-analytics.sales.orders_copy` (order_id INT64, total NUMERIC)",
+            "project": "alpha-analytics",
+            "location": "US",
             "targets": [
               "alpha-analytics.sales.orders_copy"
             ],
@@ -378,16 +399,19 @@
             "bytes": 0,
             "accuracy": "PRECISE",
             "usd": 0,
+            "costBasis": "list-price-estimate",
             "capBytes": 10737418240,
+            "budget": {
+              "capBytes": 10737418240
+            },
             "bound": "The cap bounds this statement."
           },
           "changes": [
             "alpha-analytics.sales.orders_copy"
           ],
           "cost": {
-            "bytes": 0,
-            "usd": 0,
-            "capBytes": 10737418240
+            "usd_micros": 61036,
+            "kind": "bound"
           },
           "trust": "untrusted"
         }
@@ -405,7 +429,8 @@
             "ddlOperation": "CREATE",
             "bytesProcessed": 0,
             "bytesBilled": 1048576,
-            "costUsd": 5.9604644775390625e-06,
+            "costUsd": 0.0000059604644775390625,
+            "costBasis": "list-price-estimate",
             "cacheHit": false,
             "trust": "untrusted"
           },
@@ -421,21 +446,33 @@
             "kind": "plan",
             "category": "export",
             "statementType": "EXPORT_DATA",
+            "sql": "EXPORT DATA OPTIONS(uri='gs://alpha-analytics-exports/orders-*.csv', format='CSV') AS SELECT order_id FROM `alpha-analytics.sales.orders`",
+            "project": "alpha-analytics",
+            "location": "US",
             "targets": [],
             "referenced": [
               "alpha-analytics.sales.orders"
             ],
+            "exportUri": "gs://alpha-analytics-exports/orders-*.csv",
+            "exportUris": [
+              "gs://alpha-analytics-exports/orders-*.csv"
+            ],
             "bytes": 1048576,
             "accuracy": "PRECISE",
-            "usd": 5.9604644775390625e-06,
+            "usd": 0.0000059604644775390625,
+            "costBasis": "list-price-estimate",
             "capBytes": 10737418240,
+            "budget": {
+              "capBytes": 10737418240
+            },
             "bound": "The cap bounds this statement."
           },
-          "changes": [],
+          "changes": [
+            "Export to gs://alpha-analytics-exports/orders-*.csv."
+          ],
           "cost": {
-            "bytes": 1048576,
-            "usd": 5.9604644775390625e-06,
-            "capBytes": 10737418240
+            "usd_micros": 61036,
+            "kind": "bound"
           },
           "trust": "untrusted"
         }
@@ -452,7 +489,8 @@
             },
             "bytesProcessed": 1048576,
             "bytesBilled": 1048576,
-            "costUsd": 5.9604644775390625e-06,
+            "costUsd": 0.0000059604644775390625,
+            "costBasis": "list-price-estimate",
             "cacheHit": false,
             "trust": "untrusted"
           },
@@ -468,23 +506,41 @@
             "kind": "plan",
             "category": "share",
             "statementType": "GRANT_ON_TABLE",
+            "sql": "GRANT `roles/bigquery.dataViewer` ON TABLE `alpha-analytics.sales.orders` TO \"domain:example.test\"",
+            "project": "alpha-analytics",
+            "location": "US",
             "targets": [
               "alpha-analytics.sales.orders"
             ],
             "referenced": [],
+            "grants": [
+              {
+                "action": "GRANT",
+                "roles": [
+                  "roles/bigquery.dataViewer"
+                ],
+                "members": [
+                  "domain:example.test"
+                ]
+              }
+            ],
             "bytes": 0,
             "accuracy": "PRECISE",
             "usd": 0,
+            "costBasis": "list-price-estimate",
             "capBytes": 10737418240,
+            "budget": {
+              "capBytes": 10737418240
+            },
             "bound": "The cap bounds this statement."
           },
           "changes": [
-            "alpha-analytics.sales.orders"
+            "alpha-analytics.sales.orders",
+            "Grant roles/bigquery.dataViewer to domain:example.test."
           ],
           "cost": {
-            "bytes": 0,
-            "usd": 0,
-            "capBytes": 10737418240
+            "usd_micros": 61036,
+            "kind": "bound"
           },
           "trust": "untrusted"
         }
@@ -501,7 +557,8 @@
             },
             "bytesProcessed": 0,
             "bytesBilled": 1048576,
-            "costUsd": 5.9604644775390625e-06,
+            "costUsd": 0.0000059604644775390625,
+            "costBasis": "list-price-estimate",
             "cacheHit": false,
             "trust": "untrusted"
           },
@@ -517,6 +574,9 @@
             "kind": "plan",
             "category": "delete",
             "statementType": "DELETE",
+            "sql": "DELETE FROM `alpha-analytics.sales.orders` WHERE order_id = 1",
+            "project": "alpha-analytics",
+            "location": "US",
             "targets": [
               "alpha-analytics.sales.orders"
             ],
@@ -525,17 +585,20 @@
             ],
             "bytes": 1048576,
             "accuracy": "PRECISE",
-            "usd": 5.9604644775390625e-06,
+            "usd": 0.0000059604644775390625,
+            "costBasis": "list-price-estimate",
             "capBytes": 10737418240,
+            "budget": {
+              "capBytes": 10737418240
+            },
             "bound": "The cap bounds this statement."
           },
           "changes": [
             "alpha-analytics.sales.orders"
           ],
           "cost": {
-            "bytes": 1048576,
-            "usd": 5.9604644775390625e-06,
-            "capBytes": 10737418240
+            "usd_micros": 61036,
+            "kind": "bound"
           },
           "trust": "untrusted"
         }
@@ -553,7 +616,8 @@
             "affectedRows": 3,
             "bytesProcessed": 1048576,
             "bytesBilled": 1048576,
-            "costUsd": 5.9604644775390625e-06,
+            "costUsd": 0.0000059604644775390625,
+            "costBasis": "list-price-estimate",
             "cacheHit": false,
             "trust": "untrusted"
           },
@@ -569,20 +633,26 @@
             "kind": "plan",
             "category": "admin",
             "statementType": "CREATE_RESERVATION",
+            "sql": "CREATE RESERVATION `alpha-analytics.us.daily`",
+            "project": "alpha-analytics",
+            "location": "US",
             "targets": [],
             "referenced": [],
             "bytes": 0,
             "accuracy": "PRECISE",
             "usd": 0,
+            "costBasis": "list-price-estimate",
             "capBytes": 10737418240,
+            "budget": {
+              "capBytes": 10737418240
+            },
             "bound": "The reason you gave: the conformance recording",
             "reason": "the conformance recording"
           },
           "changes": [],
           "cost": {
-            "bytes": 0,
-            "usd": 0,
-            "capBytes": 10737418240
+            "usd_micros": 61036,
+            "kind": "bound"
           },
           "trust": "untrusted"
         }
@@ -599,7 +669,8 @@
             },
             "bytesProcessed": 0,
             "bytesBilled": 1048576,
-            "costUsd": 5.9604644775390625e-06,
+            "costUsd": 0.0000059604644775390625,
+            "costBasis": "list-price-estimate",
             "cacheHit": false,
             "trust": "untrusted"
           },
@@ -869,7 +940,68 @@
         "format": "jsonl",
         "overwrite": true
       },
-      "plan_revoke": {}
-    }
+      "plan_revoke": {},
+      "plan_query": {
+        "sql": "SELECT order_id FROM `alpha-analytics.sales.restricted_orders`"
+      }
+    },
+    "calls": [
+      {
+        "method": "write",
+        "ask": "denied",
+        "expect": {
+          "code": "PERMISSION_DENIED"
+        }
+      },
+      {
+        "method": "export",
+        "ask": "denied",
+        "expect": {
+          "code": "PERMISSION_DENIED"
+        }
+      },
+      {
+        "method": "share",
+        "ask": "denied",
+        "expect": {
+          "code": "PERMISSION_DENIED"
+        }
+      },
+      {
+        "method": "delete",
+        "ask": "denied",
+        "expect": {
+          "code": "PERMISSION_DENIED"
+        }
+      },
+      {
+        "method": "admin",
+        "ask": "denied",
+        "expect": {
+          "code": "PERMISSION_DENIED"
+        }
+      },
+      {
+        "method": "cancel",
+        "ask": "denied",
+        "expect": {
+          "code": "PERMISSION_DENIED"
+        }
+      },
+      {
+        "method": "save",
+        "ask": "denied",
+        "expect": {
+          "code": "PERMISSION_DENIED"
+        }
+      },
+      {
+        "method": "revoke",
+        "ask": "denied",
+        "expect": {
+          "code": "PERMISSION_DENIED"
+        }
+      }
+    ]
   }
 }

@@ -1,10 +1,13 @@
 ---
 name: bigquery-sql
-description: GoogleSQL for BigQuery, covering partition filters, wildcards, QUALIFY, UNNEST, SAFE functions, approximate aggregates, TABLESAMPLE, INFORMATION_SCHEMA and query parameters.
+description: Use for Google BigQuery GoogleSQL only - partition filters, wildcards, QUALIFY, UNNEST, SAFE functions, approximate aggregates, TABLESAMPLE, INFORMATION_SCHEMA and parameters. Not for Databricks SQL.
 ---
 If the `bigquery` tools are absent, sign in first: run `/connect` and choose the BigQuery account.
 
 # GoogleSQL
+
+This skill is for Google BigQuery and GoogleSQL only. For Databricks SQL or another SQL dialect, use that platform's
+own skill; syntax, functions and billing rules differ.
 
 The plugin runs GoogleSQL, BigQuery's standard SQL
 ([Query syntax](https://cloud.google.com/bigquery/docs/reference/standard-sql/query-syntax)). Legacy SQL is refused
@@ -17,7 +20,9 @@ The plugin runs GoogleSQL, BigQuery's standard SQL
 2. **Name the columns.** `SELECT *` reads every column, and `LIMIT` does not reduce the bytes read.
 3. **Aggregate in BigQuery**, not in the model: `COUNT`, `SUM`, `APPROX_COUNT_DISTINCT`, `APPROX_QUANTILES`.
 4. **Estimate first** with `estimate`; it is a free dry run.
-5. **Save and chart** a large result with `plan_save`, then `save`, instead of asking for thousands of rows.
+5. **Save and chart** a large result with `plan_save`, then `save`, instead of asking for thousands of rows. Inline
+   query answers report `truncated: { rows, cells, bytes }`, `returned` and `totalRows`; cells are cut at 200 characters.
+   When rows or bytes are cut, `next` names `plan_save`; snapshot sources answer `TOO_LARGE` rather than truncate.
 
 ## Parameters
 
@@ -52,12 +57,15 @@ Positional parameters use `?` and an array.
   project-level `INFORMATION_SCHEMA` view is refused under an allow fence; use `search` instead.
 - **Scripts** (several statements) are allowed only through a plan, and need an explicit `maxBytes`; a script's
   estimate covers only its leading statements.
-- **Views and routines** are expanded before a read: their bodies' tables are checked too. A temporary function sends
-  the read to `plan_query`.
+- **Views and routines** are expanded before a read: their bodies' tables are checked too. A temporary function, an
+  unresolved reference (such as a view or routine deeper than the expansion limit or a property graph), or a call that
+  bills outside the byte cap is not a `plan_query` read: `query` refuses it and names `plan_write`.
 
 ## What a read may not be
 
 A read is SELECT or ASSERT. Anything that writes, exports, grants, defines or calls (`CREATE`, `INSERT`, `MERGE`,
 `DELETE`, `DROP`, `GRANT`, `EXPORT DATA`, `CALL`, `BEGIN TRANSACTION`) belongs to a planner and a commit. A query with
-`ML.` or `AI.` functions, an external query or a remote function bills outside the byte cap, so it needs `plan_query`
-too: the dry run names the effect and the plugin refuses before any job starts.
+`ML.` or `AI.` functions, an external query, `OBJ.GET_ACCESS_URL` or a remote function bills outside the byte cap: the
+dry run names the effect, `query` refuses it, and it needs `plan_write` with a Read and write account, not `plan_query`.
+`plan_query` is only for a side-effect-free read whose byte cap cannot be bounded, such as one over a row-secured or
+external table.

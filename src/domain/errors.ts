@@ -26,8 +26,8 @@ interface ErrorEntry {
 export const ErrorCode = {
   // ── Setup ─────────────────────────────────────────────────────────────
   HOST_UNTESTED: {
-    meaning: "The OpenCode version is outside the supported range (>=2.5.1 <2.7.0).",
-    next: "Update OpenCode or the plugin, or set the plugin option allowUntestedHost: true.",
+    meaning: "The OpenCode version is outside the supported beta host (2.6.7).",
+    next: "Install OpenCode 2.6.7, the exact supported beta host.",
     state: "setup",
     owner: "day0",
   },
@@ -222,9 +222,23 @@ export const ErrorCode = {
     owner: "B",
   },
   BUDGET_REACHED: {
-    meaning: "The opt-in budget is spent.",
-    next: "Wait for the reset, or ask the user to raise budget.",
+    meaning: "The opt-in budget is spent, or its pending reservations leave no room for the job.",
+    next: "Wait for the reset, ask the user to raise budget, or reconcile pending ledger reservations.",
     state: "refused",
+    owner: "C",
+  },
+  LEDGER_UNAVAILABLE: {
+    meaning:
+      "The spend ledger could not be read, written or reserved under its lock, so a paid call was refused before dispatch or its cost is unsettled.",
+    next: "Fix the spend ledger folder permissions or disk space, check jobs and reconcile the ledger before another paid call.",
+    state: "refused",
+    owner: "C",
+  },
+  USAGE_UNCERTAIN: {
+    meaning:
+      "A finished job did not report valid measured bytes billed, so its cost is uncertain and its reservation stays held.",
+    next: "Check jobs for the job id; do not retry automatically; reconcile its measured usage in the spend ledger.",
+    state: "failed",
     owner: "C",
   },
   QUOTA_EXCEEDED: {
@@ -329,6 +343,9 @@ export type ErrorCode = keyof typeof ErrorCode
 export const WarningCode = {
   ESTIMATE_LOWER_BOUND: "The estimate is a lower bound, such as for an external source.",
   BUDGET_WARN: "The budget is nearly spent.",
+  LEDGER_UNSETTLED: "The job ran, but the spend ledger could not record its settled cost; its reservation stays held.",
+  SPEND_PENDING: "The job is still running; its byte reservation stays held until its finished usage is measured.",
+  USAGE_UNCERTAIN: "A finished job did not report valid measured bytes billed, so its cost is uncertain.",
   CACHE_MISS_EXPECTED: "The query cannot use the cache, so it bills each time it runs.",
   POLICY_TAGGED_SOURCE: "A referenced table has policy-tagged columns the query might read, so no rows are inline; save the result instead.",
   INLINE_DENIED: "A referenced dataset is save-only by the account's inline option, so no rows are inline.",

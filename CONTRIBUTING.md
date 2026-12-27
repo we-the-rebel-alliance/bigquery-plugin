@@ -12,7 +12,7 @@ npm run check
 ```
 
 `npm run check` runs biome, actionlint, the typecheck, the bundle, the unit tests, the generated-docs check,
-`plugin-kit check` (the contract's gate, including T1 on OpenCode 2.6.4 and the unsupported-host refusal), the
+`plugin-kit check` (the contract's gate, including T1 on OpenCode 2.6.7 and simulated OpenCode 2.7.0 starting and reporting untested status), the
 real-host skill test and the pack check, in that order. The host test loads the built bundle, so `npm run bundle` runs
 before it.
 
@@ -40,6 +40,6 @@ getting started, guides, reference and development.
 
 Conventional commits, one change per pull request. `dist/index.js` is committed, so a tag install needs no build:
 regenerate it with `npm run bundle` and commit it; CI runs the bundle and `git diff --exit-code dist/`, so a stale
-bundle fails. The owner cuts `v0.0.x` releases on `master` with `npx plugin-kit release <version>`; the release workflow
-checks that the tag is on `master` and is `v` followed by the version in `package.json`, and publishes the GitHub
+bundle fails. `v0.0.0-beta` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of
+`master` starts `release.yml`, which checks the tag against `master` and the version before publishing the GitHub
 Release with the packed tarball, the conformance report and `SHA256SUMS`.

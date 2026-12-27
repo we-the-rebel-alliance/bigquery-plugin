@@ -102,7 +102,7 @@ function standIns(routine: RoutineInfo): Map<string, string> | undefined {
 /** The offset in `text` of a token's 1-based line and column, as the lexer counts them. */
 function offsetsOf(text: string): number[] {
   const starts = [0]
-  for (let index = 0; index < text.length; index += 1) if (text[index] === "\n") starts.push(index + 1)
+  for (let index = 0; index < text.length; index += 1) if (text[index] === "\n" || (text[index] === "\r" && text[index + 1] !== "\n")) starts.push(index + 1)
   return starts
 }
 

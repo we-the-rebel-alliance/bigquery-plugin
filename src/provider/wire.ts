@@ -93,6 +93,7 @@ export interface TableWire {
   readonly tableReference?: TableReference
   readonly type?: string
   readonly location?: string
+  readonly etag?: string
   readonly numBytes?: string
   readonly numRows?: string
   readonly lastModifiedTime?: string
@@ -113,6 +114,8 @@ export interface TableWire {
 /** The Routine resource's fields expansion reads. */
 export interface RoutineWire {
   readonly routineReference?: RoutineReference
+  readonly etag?: string
+  readonly lastModifiedTime?: string
   readonly routineType?: string
   readonly language?: string
   readonly definitionBody?: string
@@ -197,6 +200,7 @@ export function toTableInfo(table: TableWire): TableInfo {
     tableReference: ref,
     ...(table.type !== undefined ? { type: table.type } : {}),
     ...(table.location !== undefined ? { location: table.location } : {}),
+    ...(table.etag !== undefined ? { etag: table.etag } : {}),
     ...(table.numBytes !== undefined ? { numBytes: table.numBytes } : {}),
     ...(table.numRows !== undefined ? { numRows: table.numRows } : {}),
     ...(table.lastModifiedTime !== undefined ? { lastModifiedTime: table.lastModifiedTime } : {}),
@@ -223,6 +227,8 @@ export function toRoutineInfo(routine: RoutineWire): RoutineInfo {
   }
   return {
     routineReference: ref,
+    ...(routine.etag !== undefined ? { etag: routine.etag } : {}),
+    ...(routine.lastModifiedTime !== undefined ? { lastModifiedTime: routine.lastModifiedTime } : {}),
     ...(routine.routineType !== undefined ? { routineType: routine.routineType } : {}),
     ...(routine.language !== undefined ? { language: routine.language } : {}),
     ...(routine.definitionBody !== undefined ? { definitionBody: routine.definitionBody } : {}),

@@ -15,23 +15,23 @@ asks every repository to state the same five lines; this page is the full versio
   client library, CLI or MCP server for other software to import or call. This repository is BigQuery's methods for an
   OpenCode session alone.
 
-- **Publishes:** a GitHub Release for each `v<version>` tag, holding:
+- **Publishes:** a GitHub Release for each beta tag, holding:
 
-  - the packed plugin tarball, whose manifest `capabilities.version` is 1 and which is built on plugin-contract v0;
-  - `conformance.json`, the plugin-contract v0 conformance report;
+  - the packed plugin tarball, whose manifest `capabilities.version` is 2 and which is built on plugin-contract
+    v0.0.0-beta.1;
+  - `conformance.json`, the plugin-contract conformance report;
   - `SHA256SUMS`, the SHA-256 digest of each file in the release.
 
   Nothing is published to npm; a consumer installs the tarball or pins the tag, as
-  `github:we-the-rebel-alliance/bigquery-plugin#v0.0.7` does. The docs site is published separately to GitHub Pages
+  `github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta` does. The docs site is published separately to GitHub Pages
   from `master`, not as a release artefact.
 
 - **Consumes:** from other repositories and the vendor:
 
-  - [`@we-the-rebel-alliance/plugin-contract`](https://github.com/we-the-rebel-alliance/plugin-contract) v0.0.0-beta,
-    pinned in `package-lock.json` to commit `06404083bb6a9f201e05c95410afefcbee0ca570`. It is a development
+  - `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.1, at commit `db6f0b6c3d407022e0ec8527df9063589a33fc10`. It is a development
     dependency; the runtime modules the plugin uses are bundled into `dist/index.js`.
-  - OpenCode's `@opencode/plugin` 2.6.4 host API, pinned exactly in `devDependencies`; the plugin accepts hosts from
-    2.5.1 to below 2.7.0 and is tested on 2.6.4.
+  - OpenCode's `@opencode/plugin` 2.6.7 host API, pinned exactly in `devDependencies`; the beta supports and recommends
+    OpenCode 2.6.7 exactly, with `tested` empty.
   - Google's BigQuery REST API v2 and OAuth 2.0 endpoints, the vendor's live API, which carry no version pin.
 
 - **Run by:** the OpenCode hosts that install it from its release tag, which is a person's OpenCode. `deploy` does not
@@ -39,6 +39,6 @@ asks every repository to state the same five lines; this page is the full versio
 
 ## The line in code
 
-From `plugin-contract` it takes the manifest shape, the accounts module, the error table and the one `register` call,
-all bundled at build time. From OpenCode it takes only the public `@opencode/plugin` 2.6.4 API. It imports no host or
-app internals and has no runtime dependency.
+From `plugin-contract` it takes the version 2 manifest shape, the accounts module, the error table and the one
+`register` call, all bundled at build time. From OpenCode it takes only the public `@opencode/plugin` 2.6.7 API. It
+imports no host or app internals and has no runtime dependency.

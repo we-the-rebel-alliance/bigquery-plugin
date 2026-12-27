@@ -1,10 +1,9 @@
 # Release
 
-The owner cuts a release on `master` with `npx plugin-kit release <version>`, which tags `v<version>`. The tag runs
-`.github/workflows/release.yml`, which calls the org's reusable plugin release: it checks that the tag is on `master`
-and is `v` followed by the version in `package.json`, then publishes a GitHub Release with generated notes from the
-committed `dist/`. Releases are not published to npm; a consumer pins the tag, as
-`github:we-the-rebel-alliance/bigquery-plugin#v0.0.7` does.
+`v0.0.0-beta` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
+`.github/workflows/release.yml`, which calls the org's reusable plugin release pinned to the reviewed workflow commit.
+Releases are not published to npm; a consumer pins the tag, as
+`github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta` does.
 
 ## What a Release carries
 

@@ -24,13 +24,13 @@ export function sourceHandlers(deps: HandlerDeps): Record<"events_list" | "saved
       description: "The bigquery.saved source: one saved query's result, as a table.",
       input: SAVED_READ_INPUT,
       output: SNAPSHOT_OUTPUT,
-      run: mapped(async (input, call) => savedRead(depsOf(deps, call), String(input["name"]), input["scope"] as Readonly<Record<string, string | readonly string[]>> | undefined)),
+      run: mapped(async (input, call) => savedRead(depsOf(deps, call), input["name"] as string, input["scope"])),
     },
     saved_list: {
-      description: "The saved queries this source may run, each with its SQL and a free estimate, for a person to confirm.",
+      description: "The saved queries this source may run, each with its SQL and a free estimate, for a person to confirm; a confirmed scope limits the list to its selected queries.",
       input: SAVED_LIST_INPUT,
       output: LIST_OPTIONS_SCHEMA,
-      run: mapped(async (_input, call) => savedList(depsOf(deps, call))),
+      run: mapped(async (input, call) => savedList(depsOf(deps, call), input["scope"])),
     },
     query_read: {
       description: "The bigquery.query source: the app's own SQL, one statement, run through the read path as a table.",

@@ -1,10 +1,41 @@
 # Changelog
 
-## Unreleased
+## 0.0.0-beta (2026-12-27)
 
-**Pending changes**
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.1, commit `db6f0b6c3d407022e0ec8527df9063589a33fc10`.
 
-- Move the `@we-the-rebel-alliance/plugin-contract` pin from tag `v0.10.0` (commit `2b82d278d07186852382fba26b51f974f3529466`) to the prerelease tag `v0.0.0-beta` (commit `06404083bb6a9f201e05c95410afefcbee0ca570`), and record it as version `0.0.0-beta` in `NOTICE`, `README.md` and `docs/reference/contract.md`.
+`v0.0.0-beta` is a beta release for OpenCode 2.6.7.
+
+- **Host baseline:** the exact OpenCode host moves from `2.6.6` to `2.6.7`, with every `@opencode/*` package pinned at
+  `2.6.7` (`@opencode/pty` stays `0.6.1`).
+- **Contract pin:** `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta, at commit `78e3b630da527a181959529001963477ddd046ba` (moved from `v0.10.0`, commit `2b82d278d07186852382fba26b51f974f3529466`), recorded in `NOTICE`, `README.md` and `docs/reference/contract.md`.
+- **Manifest v2:** `capabilities.version` is 2, the host support and recommendation are exact `2.6.7` with `tested`
+  empty, `egress` lists the Google hosts, and the package version is `0.0.0-beta`.
+- **Actions:** all eight actions carry a title, description, `reversible: false` and combined `effects` (`spend`,
+  `irreversible` or `local`); every rendered input field is titled, and previews change nothing.
+- **Read-class confirmation:** `plan_query` and `run_query` stay outside the actions; `run_query` is classed `read`
+  with `effect: "ask"`. The billed direct reads `query`, `profile`, `table`, `search`, `saved_read` and `query_read`
+  also carry `effect: "ask"`, so the host asks on every route; uncharged metadata stays unasked. Byte and cost ceilings,
+  the budget, the dataset fence and target selection are checked on both the plan and the run, and SQL placeholders
+  are preserved in dry runs and runs.
+- **Metering:** every paid job atomically reserves its byte cap in the spend ledger before dispatch, so concurrent
+  calls cannot overspend a budget; measured `bytesBilled` settles the reservation, missing or contradictory usage or a
+  failed post-dispatch status read is uncertain with the reservation kept, and ledger failures refuse before dispatch
+  or surface as `LEDGER_UNSETTLED`. Corrupt ledger lines fail closed explicitly, and a later uncertain record never
+  overwrites a settled measurement. Reported USD is labelled `costBasis: "list-price-estimate"` against Google's 6.25
+  USD/TiB on-demand price, never an invoice; source answers report exact measured bytes in `cost.units` and the rounded
+  list-price estimate in `cost.usd_micros`.
+- **Sources:** all three sources declare `category: work` and `private: true`; the two billed snapshot sources declare
+  `cost.class: "metered"` with unknown unit price. `bigquery.query` binds its exact SQL in the `sql` scope key,
+  explicit empty or unknown scopes are refused before any provider call, and callers can rely on the advertised `bus`
+  signal and per-account cursor binding.
+- **Screens and sign-in:** neutral and two alternate-brand screen fixtures plus wrong-account and reassigned-alias
+  cases prove requested versus verified scopes and safe fallback copy; the host owns connection state and the callback
+  page stays a receipt.
+- **Skills and docs:** tool references, examples, generated docs and the CI caller's OpenCode version are refreshed for
+  the beta; the SQL skill's named and positional placeholders are checked.
+- **Checks:** local unit tests exercise the real handlers over independent synthetic provider state, including
+  confirmation refusals with valid plans, approved execution, duplicate protection and uncertain outcomes.
 
 ## 0.0.7 (2026-12-20)
 
@@ -15,7 +46,7 @@
 
 ## 0.0.6 (2026-12-19)
 
-- **OpenCode 2.6.4 and contract pin (`v0.9.0`):** upgrades `@opencode/plugin` and `@opencode/sdk` to `2.6.4`, sets `host.opencode` to `>=2.5.1 <2.7.0` (`tested: ["2.6.4", "2.5.1"]`), and pins `@we-the-rebel-alliance/plugin-contract` (`plugin-contract` v0.9.0) at commit `d4a0d0db5b48e06d883555ab9fb39ba94e6c692a` over `git+https://`.
+- **OpenCode 2.6.6 and contract pin (`v0.9.0`):** upgrades `@opencode/plugin` and `@opencode/sdk` to `2.6.6`, sets `host.opencode` to `>=2.5.1 <2.7.0` (`tested: ["2.6.6", "2.5.1"]`), and pins `@we-the-rebel-alliance/plugin-contract` (`plugin-contract` v0.9.0) at commit `d4a0d0db5b48e06d883555ab9fb39ba94e6c692a` over `git+https://`.
 
 ## 0.0.5 (2026-12-14)
 

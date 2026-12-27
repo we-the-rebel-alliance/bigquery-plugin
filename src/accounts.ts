@@ -5,6 +5,7 @@ import { type AccountsRegistration, registerAccounts } from "@we-the-rebel-allia
 import { type AuthContext, authHost, integrationMethod } from "./auth/index.js";
 import { manifest } from "./manifest.js";
 import type { Options } from "./options.js";
+import { ownValue } from "./own.js";
 
 /** The plugin's context as account registration reads it. */
 export interface AccountsContext extends AuthContext {
@@ -32,7 +33,7 @@ export async function registerPluginAccounts(request: AccountsRequest): Promise<
     manifest,
     options: options as unknown as Record<string, unknown>,
     auth: (account, integrationID) => {
-      const settings = options.accounts?.[account.alias] ?? { mode: "interactive" as const };
+      const settings = ownValue(options.accounts, account.alias) ?? { mode: "interactive" as const };
       const method = integrationMethod({
         options,
         alias: account.alias,

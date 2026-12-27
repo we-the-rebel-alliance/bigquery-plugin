@@ -33,10 +33,34 @@ describe("skills", () => {
     for (const skill of skills) {
       expect(skill.name).toBe(skill.id);
       expect(skill.description.trim()).not.toBe("");
+      expect(skill.description.length).toBeLessThanOrEqual(300);
       expect(skill.content.trim().length).toBeGreaterThan(0);
       expect(skill.path).toBe(join(SKILLS, skill.id, "SKILL.md"));
       expect(readFileSync(skill.path, "utf8")).toContain(skill.content.trim().split("\n")[0]!);
     }
+  });
+
+  test("skill tool references are declared methods, and SQL placeholders remain parameters rather than tool names", async () => {
+    const { manifest } = await import("../../src/manifest.js");
+    const methods = new Set(Object.keys(manifest.methods));
+    for (const skill of readSkills()) {
+      const text = `${skill.description}\n${skill.content}`;
+      for (const match of text.matchAll(/tools\.bigquery\.([a-z][a-z0-9_]*)/g)) expect(methods, `${skill.id}: ${match[1]}`).toContain(match[1]);
+      for (const match of text.matchAll(/\b(plan_[a-z_]+|events_list|saved_read|saved_list|query_read|accounts_list)\(/g)) expect(methods, `${skill.id}: ${match[1]}`).toContain(match[1]);
+      expect(text, skill.id).not.toMatch(/@corpus.*is not a tool|unknown tool/i);
+    }
+    const bigquery = readSkills().find((skill) => skill.id === "bigquery")?.content ?? "";
+    const sql = readSkills().find((skill) => skill.id === "bigquery-sql")?.content ?? "";
+    expect(sql).toContain("params:");
+    expect(sql).toContain("@corpus");
+    expect(sql).toContain("?");
+    expect(sql).toContain("Positional parameters use `?` and an array.");
+    expect(bigquery).toContain("truncated");
+    expect(bigquery).toContain("plan_write");
+    expect(bigquery).toContain("params.name");
+    expect(sql).toContain("truncated");
+    expect(sql).not.toMatch(/needs `plan_query`/);
+    expect(sql).not.toMatch(/temporary function sends\s+the read to `plan_query`/);
   });
 
   test("YAML block scalars are folded, literal or stripped as YAML specifies", () => {

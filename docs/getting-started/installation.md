@@ -1,15 +1,16 @@
 # Installation
 
-The plugin needs OpenCode `>=2.5.1 <2.7.0`. It has no runtime dependencies: `dist/index.js` is one self-contained
-bundle, and there is no `bq` binary to install.
+The beta plugin supports and recommends OpenCode `2.6.7` exactly; other releases start and report untested status. It has
+no runtime dependencies: `dist/index.js` is one self-contained bundle, and there is no `bq` binary to install.
+`v0.0.0-beta` is a beta release for OpenCode 2.6.7.
 
 ## Install the plugin
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.7
+opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta
 ```
 
-A release is a tag, so `#v0.0.7` pins the version; see [Releases](https://github.com/we-the-rebel-alliance/bigquery-plugin/releases)
+A release is a tag, so `#v0.0.0-beta` pins the version; see [Releases](https://github.com/we-the-rebel-alliance/bigquery-plugin/releases)
 for the current tag.
 
 ## Sign in
@@ -23,7 +24,7 @@ for the current tag.
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.7",
+      "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta",
       "options": { "accounts": { "default": { "billingProject": "my-project-1234" } } }
     }
   ]
@@ -54,9 +55,10 @@ A `token` account reads a short-lived access token from an environment variable 
 
 ## Read or Read and write
 
-The sign-in's level is Read or Read and write. Read runs every read and refuses every commit before Google is called;
-only the person can sign in again choosing Read and write. For Google itself to refuse changes, ask an administrator to
-grant BigQuery Job User and Data Viewer, and nothing that can write.
+The sign-in's level is Read or Read and write. Read runs every read and refuses change commits (`write`, `export`,
+`share`, `delete`, `admin`) before Google is called; it can still cancel this plugin's read jobs, save finished results
+to a local file and revoke its local sign-in. Only the person can sign in again choosing Read and write. For Google
+itself to refuse changes, ask an administrator to grant BigQuery Job User and Data Viewer, and nothing that can write.
 
 The plugin's `access` option is the person's ceiling: `all` runs every method, `ask-changes` asks before each change,
 and `read-only` runs reads and turns changes off. A method's own effect can only narrow that.

@@ -66,6 +66,7 @@ const COST = {
   bytesProcessed: { type: "number" },
   bytesBilled: { type: "number" },
   costUsd: { type: "number" },
+  costBasis: { type: "string" },
   cacheHit: { type: "boolean" },
 } as const;
 
@@ -104,6 +105,7 @@ export const COMMIT_OUTPUT: JsonSchema = {
     ddlOperation: { type: "string" },
     ...COST,
     next: { type: "string" },
+    warnings: { type: "array", items: WARNING },
     trust: { type: "string", enum: ["untrusted"] },
   },
   required: ["state", "trust"],
@@ -131,17 +133,49 @@ export const PLAN_OUTPUT: JsonSchema = {
     kind: { type: "string", enum: ["plan"] },
     category: { type: "string", enum: ["write", "export", "share", "delete", "admin", "uncapped-read"] },
     statementType: { type: "string" },
+    sql: { type: "string" },
+    params,
+    project: { type: "string" },
+    location: { type: "string" },
     targets: { type: "array", items: { type: "string" } },
     referenced: { type: "array", items: { type: "string" } },
+    exportUri: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" } }] },
+    exportUris: { type: "array", items: { type: "string" } },
+    grants: {
+      type: "array",
+      items: {
+        type: "object",
+        properties: {
+          action: { type: "string", enum: ["GRANT", "REVOKE"] },
+          roles: { type: "array", items: { type: "string" } },
+          members: { type: "array", items: { type: "string" } },
+        },
+        required: ["action", "roles", "members"],
+        additionalProperties: false,
+      },
+    },
     bytes: { type: "number" },
     accuracy: { type: "string" },
     usd: { type: "number" },
+    costBasis: { type: "string" },
     capBytes: { type: "number" },
+    budget: {
+      type: "object",
+      properties: {
+        capBytes: { type: "number" },
+        remainingBytes: { type: "number" },
+        daily: { type: "number" },
+        session: { type: "number" },
+        action: { type: "string", enum: ["refuse", "warn"] },
+      },
+      required: ["capBytes"],
+      additionalProperties: false,
+    },
     bound: { type: "string" },
     reason: { type: "string" },
     warnings: { type: "array", items: WARNING },
   },
-  required: ["kind", "category", "statementType", "bytes", "usd", "capBytes", "bound"],
+  required: ["kind", "category", "statementType", "sql", "project", "location", "bytes", "usd", "capBytes", "budget", "bound"],
   additionalProperties: true,
 };
 
@@ -278,45 +312,85 @@ export const PROFILE_INPUT: JsonSchema = {
 };
 
 /** The `bigquery.saved` source's input: one saved query's result as a table. */
+export const SAVED_SCOPE_SCHEMA = {
+  type: "object",
+  title: "Confirmed saved-query scope",
+  properties: {
+    queries: {
+      title: "Confirmed saved queries",
+      type: "array",
+      minItems: 1,
+      maxItems: 64,
+      items: { type: "string", minLength: 1, maxLength: 64 },
+    },
+  },
+  required: ["queries"],
+  additionalProperties: false,
+  description: "The exact non-empty array of saved query names the person confirmed; a missing, string, empty, unknown or broader selection is refused.",
+} as const;
+
 export const SAVED_READ_INPUT: JsonSchema = {
   type: "object",
   properties: fields({
     source: { type: "string", enum: ["saved"] },
-    name: { type: "string", minLength: 1, maxLength: 64, description: "The saved query's name, one saved_list offers." },
-    scope: {
-      type: "object",
-      properties: { queries: { anyOf: [{ type: "string" }, { type: "array", items: { type: "string" }, maxItems: 64 }] } },
-      additionalProperties: false,
-      description: "The saved queries the person confirmed; a name outside it is refused.",
-    },
+    name: { type: "string", minLength: 1, maxLength: 64, description: "The saved query's name, one saved_list offers and the confirmed queries scope names." },
+    scope: SAVED_SCOPE_SCHEMA,
   }),
-  required: ["name"],
+  required: ["name", "scope"],
   additionalProperties: false,
 };
 
-/** `saved_list`'s input: the bind-time list of saved queries. */
+/** `saved_list`'s input: the bind-time list of saved queries, optionally narrowed to a confirmed scope. */
 export const SAVED_LIST_INPUT: JsonSchema = {
   type: "object",
-  properties: fields({ source: { type: "string", enum: ["saved", "bigquery.saved"] } }),
+  properties: fields({
+    source: { type: "string", enum: ["saved", "bigquery.saved"] },
+    scope: SAVED_SCOPE_SCHEMA,
+  }),
   additionalProperties: false,
 };
 
 /**
  * `query_read`'s input: the app's own SQL, one statement, and where it runs. The register merges the contract's snapshot
  * params into this input beside the source's fixed `{ source: "query" }`, so the handler receives `sql`, `project` and
- * `location` exactly as the app sent them. This source has no scope keys: a grant's empty scope is the only one it
- * accepts, and the statement itself is what a host pins.
+ * `location` exactly as the app sent them. The confirmed scope binds all three exactly before any provider call.
  */
 export const QUERY_READ_INPUT: JsonSchema = {
   type: "object",
   properties: fields({
     source: { type: "string", enum: ["query"] },
     sql: { type: "string", minLength: 1, maxLength: 1_048_576, description: "One GoogleSQL statement that reads: SELECT or ASSERT." },
-    project: text(128, "The project the query job runs in and bills to; the account's billingProject when omitted."),
-    location: text(64, "The BigQuery location, such as US or EU; BigQuery chooses when omitted."),
-    scope: { type: "object", properties: {}, additionalProperties: false, description: "Always empty: this source has no scope keys." },
+    project: { title: "Project", type: "string", minLength: 1, maxLength: 128, description: "The exact project the query job runs in and bills to; required and equal to the confirmed project scope." },
+    location: { title: "Location", type: "string", minLength: 1, maxLength: 64, description: "The exact BigQuery location, such as US or EU; required and equal to the confirmed location scope." },
+    scope: {
+      type: "object",
+      title: "Confirmed SQL, project and location scope",
+      properties: {
+        sql: {
+          title: "Confirmed SQL statement",
+          type: "string",
+          minLength: 1,
+          maxLength: 1_048_576,
+        },
+        project: {
+          title: "Confirmed project",
+          type: "string",
+          minLength: 1,
+          maxLength: 128,
+        },
+        location: {
+          title: "Confirmed location",
+          type: "string",
+          minLength: 1,
+          maxLength: 64,
+        },
+      },
+      required: ["sql", "project", "location"],
+      additionalProperties: false,
+      description: "The exact SQL statement, project and location the person confirmed; a missing, array or broader selection is refused.",
+    },
   }),
-  required: ["sql"],
+  required: ["sql", "project", "location", "scope"],
   additionalProperties: false,
 };
 
@@ -409,6 +483,7 @@ export const TABLE_OUTPUT: JsonSchema = {
     sample: {},
     withheld: { type: "array", items: { type: "string" } },
     partitions: { type: "array", items: { type: "object", additionalProperties: true } },
+    ...COST,
     warnings: { type: "array", items: WARNING },
     trust: { type: "string", enum: ["untrusted"] },
   },
@@ -460,6 +535,7 @@ export const ESTIMATE_OUTPUT: JsonSchema = {
     bytes: { type: "number" },
     accuracy: { type: "string" },
     costUsd: { type: "number" },
+    costBasis: { type: "string" },
     capEnforceable: { type: "boolean" },
     whyNot: { type: "string" },
     schema: { type: "array", items: COLUMN },
@@ -521,6 +597,7 @@ export const PROFILE_OUTPUT: JsonSchema = {
 
 /** `cancel`'s answer: the job's state after the cancel. */
 export const CANCEL_OUTPUT: JsonSchema = {
+  title: "Cancel result",
   type: "object",
   properties: {
     job: JOB,
@@ -533,6 +610,7 @@ export const CANCEL_OUTPUT: JsonSchema = {
 
 /** `save`'s answer: the file it wrote and what the rows were. */
 export const SAVE_OUTPUT: JsonSchema = {
+  title: "Save result",
   type: "object",
   properties: {
     path: { type: "string" },
@@ -547,6 +625,7 @@ export const SAVE_OUTPUT: JsonSchema = {
 
 /** The save action's answer: the preview's path, format, job and row count, or the commit's written file. */
 export const SAVE_ACTION_OUTPUT: JsonSchema = {
+  title: "Save result",
   type: "object",
   properties: {
     path: { type: "string" },

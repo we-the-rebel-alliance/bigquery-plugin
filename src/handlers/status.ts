@@ -4,12 +4,13 @@
 import { type AccountStatus, accountStatuses, accountsOf, createAccountTelemetry, STATUS_SCHEMA, statusAnswer } from "@we-the-rebel-alliance/plugin-contract/accounts";
 import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register";
 import { BigQueryError } from "../domain/errors.js";
+import { ownValue } from "../own.js";
 import type { HandlerContext, HandlerDeps } from "./context.js";
 import { EMPTY } from "./schemas.js";
 
 /** What one alias's state is, as status reports it. */
 async function signalOf(context: HandlerContext, alias: string): Promise<{ state: AccountStatus["state"]; owner?: AccountStatus["owner"]; reason?: string }> {
-  const settings = context.options.accounts?.[alias];
+  const settings = ownValue(context.options.accounts, alias);
   if (settings?.mode === "token") {
     // A token account has no stored record: the variable's presence is all status can say without calling Google.
     const value = settings.tokenEnv !== undefined ? process.env[settings.tokenEnv] : undefined;

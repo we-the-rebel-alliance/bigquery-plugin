@@ -8,14 +8,14 @@ the table; edit the schema in `package.json`, never the table.
 |---|---|---|---|
 | `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do: everything, reads with each change asking, or reads only. |
 | `accounts` | object | none | One profile per account alias, such as work and personal. Each alias signs in to its own integration. |
-| `allowUntestedHost` | boolean | `false` | Start outside the tested OpenCode range. |
+| `allowUntestedHost` | boolean | `false` | Accepted and has no effect. The plugin starts on other OpenCode versions, and status reports them as untested. |
 | `oauthClient` | object | none | A Desktop OAuth client for every account, when a profile names none. |
 | `redirectUri` | string | none | The OAuth redirect URI, when the plugin cannot open its own loopback listener. |
 | `callbackPort` | integer | none | The loopback port the OAuth redirect listens on; required with redirectUri. |
 | `maxBytesBilled` | integer \| string | `"10GiB"` | The byte cap on a query unless the call passes maxBytes: a whole number or a size such as 10GiB. |
 | `maxBytesCeiling` | integer \| string | `"100GiB"` | The most a call may raise the byte cap to, as a whole number or a size such as 100GiB. |
-| `budget` | object | none | A spend budget counted from what Google billed: daily or per session bytes, and whether to refuse or warn. |
-| `onDemandUsdPerTiB` | number | `6.25` | The on-demand price per TiB scanned, for the cost a call reports; Google's list price is 6.25. |
+| `budget` | object | none | An atomic spend budget counted from what Google billed plus pending reservations: daily or per session bytes, and whether to refuse or warn. |
+| `onDemandUsdPerTiB` | number | `6.25` | The on-demand list-price estimate per TiB scanned for reported costUsd; Google's list price is 6.25 per TiB (checked 23 December 2026), and the invoice is authoritative. |
 | `maxRows` | integer | `50` | Rows a query returns to the model unless the call asks for another count. |
 | `maxInlineBytes` | integer \| string | `"32KiB"` | The most bytes of rows one answer carries to the model; more rows are saved to a file instead. |
 | `maxSaveRows` | integer | `1000000` | The most rows save writes to a local file. |
@@ -56,8 +56,9 @@ Run `/connect` once per alias; the integrations are `bigquery-work` and `bigquer
 { "options": { "access": "ask-changes", "accounts": { "work": { "billingProject": "work-project-1234" } } } }
 ```
 
-A read the cap cannot bound always asks (`run_query`'s effect is `ask`): under `all`, `ask-changes` and `read-only`
-alike, unless the person's own rule allows it.
+Billed reads ask on every route: `query`, `profile`, `table`, `search`, `saved_read`, `query_read` and `run_query`
+carry the read-class effect `ask`, under `all`, `ask-changes` and `read-only` alike, unless the person's own rule allows
+one. Uncharged metadata methods stay ordinary reads.
 
 ### A tighter cap and a daily budget
 
@@ -72,8 +73,14 @@ alike, unless the person's own rule allows it.
 }
 ```
 
-`budget` counts what Google actually billed, from the ledger at
-`$XDG_STATE_HOME/bigquery-plugin/spend.jsonl`; a query that would exceed it is `BUDGET_EXCEEDED`.
+`budget` counts what Google actually billed plus unresolved reservations from the ledger at
+`$XDG_STATE_HOME/bigquery-plugin/spend.jsonl`; each job reserves its whole byte cap atomically before dispatch, and a
+query that would exceed the budget is `BUDGET_EXCEEDED`. A ledger that cannot reserve refuses the job before it runs;
+an unsettled reservation stays held and is surfaced, never swallowed.
+
+Reported `costUsd` is an on-demand list-price estimate at `onDemandUsdPerTiB` (Google's pricing page lists 6.25 USD
+per TiB, checked 23 December 2026). The first TiB each month is free, reservations and flat-rate plans price
+differently, and Google's invoice is authoritative. Measured usage stays `bytesBilled`.
 
 ### Keep one dataset off this machine
 
@@ -110,9 +117,13 @@ alike, unless the person's own rule allows it.
 }
 ```
 
-The source's scope's `queries` names the ones a person confirmed; `saved_list` lists every saved query with its SQL and
-a free estimate. `CURRENT_DATE()` and other per-call functions make a query uncacheable: set `allowUncached: true` if
-every read may bill.
+The source's scope's `queries` is the exact non-empty array of saved query names a person confirmed; each read names
+one of them in `params.name`, which the host must verify with the `"bigquery.saved.name"` capability for that exact name,
+account, confirmed scope and destination. The plugin also refuses a name outside the confirmed scope and runs that
+saved query's configured SQL. `saved_list` lists every saved query with its SQL and a free estimate, and narrows to the
+confirmed `queries` scope when given. A saved query that omits `project` or `location` uses the account's `billingProject`
+or `location` at read time. `CURRENT_DATE()` and other per-call functions make a query uncacheable: set
+`allowUncached: true` if every read may bill.
 
 ### The `bigquery.query` source: SQL from the app
 
@@ -126,9 +137,14 @@ every read may bill.
 ```
 
 `bigquery.query` takes its statement from each read, in the snapshot's `params`: `{ "sql": "SELECT …", "project": "…",
-"location": "…" }`. Nothing about the read is weaker than an agent's `query`: the dry run decides the statement's type,
-the expansion, the fence, the policy-tag rule and the cap, and a statement that is not a read is refused. The source is
-`private: false`, because a warehouse query reads a dataset its author chose rather than the viewer's own data.
+"location": "…" }`. All three params are required: `sql` is the exact opaque statement, including whitespace, comments
+and line breaks, while `project` and `location` are exact scalars. The scope keys `sql`, `project` and `location` bind
+all three before any provider call; a missing key, array where a scalar is required, string where a set is required,
+empty or unknown scope, or any different value is refused before any provider call. The account's `billingProject` and
+`location` remain defaults for the `query` method and for saved queries, but they never replace the confirmed
+`bigquery.query` project or location. Nothing about the read is weaker than an agent's `query`: the dry run decides the
+statement's type, the expansion, the fence, the policy-tag rule and the cap, and a statement that is not a read is
+refused. The source is `private: true` because an app-supplied query can return personal or mixed data.
 
 `querySource.maxBytes` is the byte cap on one read of app-supplied SQL (1 GiB by default, never above
 `maxBytesCeiling`). `querySource.allowUncached` decides whether a statement BigQuery cannot serve from its cache, such as
@@ -138,7 +154,10 @@ answer `UNAVAILABLE`, so the call ends cleanly instead of being cut off.
 
 The answer is the registry's `table` shape: at most 8 columns and 100 rows, each cell a string, number, boolean or null.
 A query that returns more is `TOO_LARGE`, never silently cut, and a source's `maxBytes` (256 KiB for both snapshot
-sources) bounds the whole answer.
+sources) bounds the whole answer. Both billed snapshot sources declare `cost.class: "metered"` without a unit price
+because Google's effective charge depends on free-tier, reservation and flat-rate terms. Each snapshot reports
+`cost.units` as exact measured bytes billed (never a floored TiB count) and `cost.usd_micros` as the list-price estimate
+rounded up to whole microdollars; a missing or contradictory measured byte count is uncertain and never zero.
 
 ### Headless machine
 

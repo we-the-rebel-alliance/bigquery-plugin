@@ -32,11 +32,11 @@ export interface Token {
   readonly column: number
 }
 
-/** A failed lex: an unterminated string, comment or backquote. Refused as `SQL_INVALID`. */
+/** A failed lex: an unterminated string, comment or backquote, an escaped backquoted name, or a disallowed character. */
 export interface LexError {
   readonly line: number
   readonly column: number
-  readonly what: "unterminated-string" | "unterminated-comment" | "unterminated-identifier" | "invalid-character"
+  readonly what: "unterminated-string" | "unterminated-comment" | "unterminated-identifier" | "escaped-identifier" | "invalid-character"
 }
 
 export type LexResult = { readonly ok: true; readonly tokens: readonly Token[] } | { readonly ok: false; readonly error: LexError }

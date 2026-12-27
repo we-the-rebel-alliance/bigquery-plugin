@@ -10,6 +10,7 @@
  * table that fits the declared answer size is never cut for want of inline bytes.
  */
 import { BigQueryError } from "../domain/errors.js"
+import { usdMicrosForEstimate } from "../guards/cost.js"
 import { type PreparedRead, prepareRead, type ReadRun, readContext, runRead } from "../guards/read.js"
 import { sourceError } from "./errors.js"
 import type { SourceDeps } from "./events.js"
@@ -39,11 +40,15 @@ export interface TableData {
   readonly rows: readonly Record<string, string | number | boolean | null>[]
 }
 
-/** A snapshot, as the contract's `read` receives it. */
+/**
+ * A snapshot, as the contract's `read` receives it. The declared source cost is metered with an unknown unit price:
+ * `cost.units` reports the measured bytes billed exactly and `cost.usd_micros` is the configured on-demand list-price
+ * estimate rounded up to whole USD microdollars, never an invoice.
+ */
 export interface SnapshotAnswer {
   readonly data: TableData
   readonly asOf: string
-  readonly cost: { readonly units: readonly { readonly per: string; readonly count: number }[]; readonly usd: number }
+  readonly cost: { readonly units: readonly { readonly per: string; readonly count: number }[]; readonly usd_micros: number }
   readonly trust: "untrusted"
 }
 
@@ -81,6 +86,8 @@ export async function readTable(
     readonly waitSeconds: number
     /** The `oc_tool` job label: `saved_read`, or `query_read`. */
     readonly via?: string
+    /** Called with the location the free dry run resolved, before any metadata is read. */
+    readonly verifyLocation?: (location: string) => void
   },
 ): Promise<SnapshotAnswer> {
   const rc = readContext({ ports: deps.ports, options: deps.options, account: deps.account, sessionID: deps.sessionID, signal: deps.signal, via: request.via ?? "saved_read" })
@@ -92,6 +99,7 @@ export async function readTable(
       ...(request.location !== undefined ? { location: request.location } : {}),
       ...(request.maxBytes !== undefined ? { maxBytes: request.maxBytes } : {}),
       useCache: request.useCache,
+      ...(request.verifyLocation !== undefined ? { verifyLocation: request.verifyLocation } : {}),
     },
     "read",
   )
@@ -101,10 +109,30 @@ export async function readTable(
     maxInlineBytes: SOURCE_MAX_BYTES - ENVELOPE_BYTES,
   })
   if (run.state === "running") {
-    throw sourceError("UNAVAILABLE", `${request.label} did not finish within ${request.waitSeconds} seconds.`, "Make the query cheaper, or run it in the Google Cloud console.")
+    const jobId = /^[A-Za-z0-9_-]{1,128}$/.test(run.job.jobId) ? run.job.jobId : "unknown"
+    throw sourceError(
+      "UNAVAILABLE",
+      `${request.label} did not finish within ${request.waitSeconds} seconds; its byte reservation stays held (job ${jobId}).`,
+      `Check jobs for ${jobId} and reconcile the spend ledger before another paid read; do not retry automatically.`,
+    )
   }
   if (run.state === "failed") {
     throw new BigQueryError(run.failure!.code, run.failure!.detail, run.failure!.next)
+  }
+  const unsettled = run.warnings.find((warning) => warning.code === "LEDGER_UNSETTLED")
+  if (unsettled !== undefined) {
+    throw sourceError(
+      "UNAVAILABLE",
+      `${request.label} ran and billed, but its spend could not be recorded in the ledger, so its cost is unsettled: ${unsettled.message}`,
+      "Check jobs and reconcile the spend ledger before another paid read; do not retry automatically.",
+    )
+  }
+  if (run.bytesBilled === undefined || !Number.isSafeInteger(run.bytesBilled) || run.bytesBilled < 0) {
+    throw sourceError(
+      "UNAVAILABLE",
+      `${request.label} did not report valid measured bytes billed, so its cost is uncertain.`,
+      "Check jobs and reconcile the spend ledger before another paid read; do not retry automatically.",
+    )
   }
   if (run.inline === false) {
     throw sourceError(
@@ -134,7 +162,7 @@ export async function readTable(
   return {
     data,
     asOf: new Date(deps.ports.clock.now()).toISOString(),
-    cost: { units: [{ per: "tib", count: Math.floor(run.bytesBilled / 2 ** 40) }], usd: run.usd },
+    cost: { units: [{ per: "byte", count: run.bytesBilled }], usd_micros: usdMicrosForEstimate(run.bytesBilled, deps.options) },
     trust: "untrusted",
   }
 }

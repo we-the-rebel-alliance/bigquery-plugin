@@ -11,7 +11,7 @@
 import { type Category, COMMITTER, PLANNER } from "../constants.js";
 import { BigQueryError } from "../domain/errors.js";
 import type { PlannedChange, PlannedRead, PlannedStatement } from "../domain/plans.js";
-import { capAndBudget, usdFor } from "../guards/cost.js";
+import { COST_BASIS, capAndBudget, preflightBudget, usdFor, usdMicrosForEstimate } from "../guards/cost.js";
 import { isFenced } from "../guards/fence.js";
 import { createLexer, significantTokens } from "../guards/lexer.js";
 import { type PreparedRead, prepareRead, readContext } from "../guards/read.js";
@@ -19,7 +19,9 @@ import { sessionHash } from "../guards/session.js";
 import type { AccountSettings } from "../guards/settings.js";
 import type { HandlerContext } from "../handlers/context.js";
 import { parseBytes } from "../options.js";
-import { boundSentence } from "./bounds.js";
+import { boundSentence, effectLabels } from "./bounds.js";
+import { exportUris, previewGrants } from "./preview.js";
+import { referenceTargets, referenceVersions } from "./references.js";
 import { type ScriptStatementInput, scriptStatements, scriptSummary } from "./scripts.js";
 import { statementSources, statementTarget } from "./statement-target.js";
 import { changeTargets, type Target, targetSafe, targetsOf, targetsVerified, unionTargets } from "./statistics.js";
@@ -233,7 +235,7 @@ async function inspected(input: PlanInput, context: HandlerContext): Promise<{ p
     }
     assertTargetsFenced(rc.settings.fence, wholeTargets);
     targets = unionTargets(wholeTargets, ...script.map((statement) => statement.targets));
-    references = unionTargets(...script.map((statement) => statement.references));
+    references = referenceTargets(prepared, script);
   } else {
     const sources = statementSources(input.sql, prepared.statementType, prepared.project);
     if (sources.required && sources.targets.length === 0 && hasFence(rc.settings.fence)) {
@@ -245,6 +247,7 @@ async function inspected(input: PlanInput, context: HandlerContext): Promise<{ p
     }
     targets = changeTargets(wholeTargets, statementTarget(input.sql, prepared.project), sources.targets);
     checkTargets(rc.settings.fence, prepared.statementType, targets, "statement");
+    references = referenceTargets(prepared);
   }
   return { prepared, targets, references, ...(script === undefined ? {} : { script }) };
 }
@@ -252,6 +255,23 @@ async function inspected(input: PlanInput, context: HandlerContext): Promise<{ p
 /** The preview's shared part, and the statement the commit re-checks. */
 async function classifyAndPreview(input: PlanInput, context: HandlerContext, category: Category | "uncapped-read"): Promise<{ prepared: PreparedRead; targets: Target[]; script?: ScriptStatementInput[]; classification: Classification; statement: PlannedStatement; output: Record<string, unknown> }> {
   const requested = input.maxBytes !== undefined ? bytesOf(input.maxBytes) : undefined;
+  // A cap above the account's ceiling is refused before any provider call: the dry run is free, but the input is
+  // already known to be invalid and no request should leave the machine.
+  if (requested !== undefined && requested > context.options.maxBytesCeiling) {
+    throw new BigQueryError(
+      "INPUT_INVALID",
+      `maxBytes is ${requested} bytes, above the account's maxBytesCeiling of ${context.options.maxBytesCeiling} bytes`,
+      "Pass maxBytes at or below the ceiling, or ask the user to raise maxBytesCeiling.",
+    );
+  }
+  await preflightBudget({
+    options: context.options,
+    ports: context.ports,
+    account: context.account,
+    session: sessionHash(context.sessionID),
+    now: context.ports.clock.now(),
+    ...(requested !== undefined ? { requested } : {}),
+  });
   const { prepared, targets, references, script } = await inspected(input, context);
   const classification = classify(prepared, context.options, {
     ...(requested !== undefined ? { requestedBytes: requested } : {}),
@@ -277,7 +297,6 @@ async function classifyAndPreview(input: PlanInput, context: HandlerContext, cat
     account: context.account,
     session: sessionHash(context.sessionID),
     now: context.ports.clock.now(),
-    estimateBytes: prepared.bytes,
     ...(requested !== undefined ? { requested } : {}),
   });
   if (prepared.bytes > cap.capBytes) {
@@ -290,6 +309,15 @@ async function classifyAndPreview(input: PlanInput, context: HandlerContext, cat
 
   const scriptText = script !== undefined ? scriptSummary(script) : undefined;
   const reason = [input.reason, scriptText].filter((value): value is string => value !== undefined && value.length > 0).join(" ");
+  const uris = exportUris(input.sql);
+  const grants = previewGrants(input.sql);
+  const budget = {
+    capBytes: cap.capBytes,
+    ...(cap.remainingBytes !== undefined ? { remainingBytes: cap.remainingBytes } : {}),
+    ...(context.options.budget?.daily !== undefined ? { daily: context.options.budget.daily } : {}),
+    ...(context.options.budget?.session !== undefined ? { session: context.options.budget.session } : {}),
+    ...(context.options.budget !== undefined ? { action: context.options.budget.action } : {}),
+  };
   const statement: PlannedStatement = {
     sql: input.sql,
     ...(input.params !== undefined ? { params: input.params } : {}),
@@ -297,6 +325,8 @@ async function classifyAndPreview(input: PlanInput, context: HandlerContext, cat
     location: prepared.location,
     statementType: prepared.statementType,
     targets,
+    references,
+    referenceVersions: referenceVersions(prepared),
     estimateBytes: prepared.bytes,
     capBytes: cap.capBytes,
     capEnforceable: classification.capEnforceable,
@@ -306,12 +336,20 @@ async function classifyAndPreview(input: PlanInput, context: HandlerContext, cat
     kind: "plan",
     category: classification.category,
     statementType: prepared.statementType,
+    sql: input.sql,
+    ...(input.params !== undefined ? { params: input.params } : {}),
+    project: prepared.project,
+    location: prepared.location,
     targets: [...new Set(targets.map((target) => target.label))].slice(0, 20),
     referenced: [...new Set([...referencedNames(prepared), ...references.map((reference) => reference.label)])],
+    ...(uris.length > 0 ? { exportUri: uris.length === 1 ? uris[0]! : uris, exportUris: uris } : {}),
+    ...(grants.length > 0 ? { grants } : {}),
     bytes: prepared.bytes,
     accuracy: prepared.accuracy ?? "not reported",
     usd: usdFor(prepared.bytes, context.options),
+    costBasis: COST_BASIS,
     capBytes: cap.capBytes,
+    budget,
     bound,
     ...(reason.length > 0 ? { reason } : {}),
     ...(cap.warnings.length > 0 ? { warnings: cap.warnings.map((warning) => ({ ...warning })) } : {}),
@@ -329,15 +367,80 @@ function wrongPlanner(wanted: Category | "uncapped-read", found: Category | "unc
   );
 }
 
+const MAX_COST_NOTE = 160;
+
+/** Trim a cost note to the contract's 160-character limit without cutting mid-word when possible. */
+function clipNote(text: string): string {
+  if (text.length <= MAX_COST_NOTE) return text;
+  const slice = text.slice(0, MAX_COST_NOTE - 1);
+  const space = slice.lastIndexOf(" ");
+  return `${(space > MAX_COST_NOTE / 2 ? slice.slice(0, space) : slice).trimEnd()}…`;
+}
+
+/**
+ * The plan's cost for the register and the confirmation question: the price of `capBytes` when the byte cap bounds the
+ * whole job, and an unknown-price cost in bytes (with limit, estimate and why) otherwise.
+ */
+function planCost(statement: PlannedStatement, prepared: PreparedRead, options: HandlerContext["options"]): Record<string, unknown> {
+  const limit = statement.capBytes;
+  const estimate = statement.estimateBytes;
+  if (statement.statementType === "SCRIPT") {
+    return {
+      kind: "unknown",
+      unit: "bytes",
+      limit,
+      estimate,
+      note: "A script: each statement runs as its own job, so the byte cap may apply to each statement.",
+    };
+  }
+  if (statement.statementType === "CREATE_MODEL") {
+    return {
+      kind: "unknown",
+      unit: "bytes",
+      limit,
+      estimate,
+      note: "Training bills at BigQuery ML rates, outside the byte cap.",
+    };
+  }
+  if (prepared.effects.length > 0) {
+    return {
+      kind: "unknown",
+      unit: "bytes",
+      limit,
+      estimate,
+      note: clipNote(`Billed outside the byte cap: ${effectLabels(prepared.effects).join(", ")}.`),
+    };
+  }
+  if (!statement.capEnforceable) {
+    return {
+      kind: "unknown",
+      unit: "bytes",
+      limit,
+      estimate,
+      note: clipNote(`The cap may not bound this query: ${prepared.cap.whyNot ?? "an unknown condition"}.`),
+    };
+  }
+  return { usd_micros: usdMicrosForEstimate(limit, options), kind: "bound" };
+}
+
 /** One change's plan: the preview, the committing method and the statement the commit re-checks. */
 export async function planChange(category: Category, input: PlanInput, context: HandlerContext): Promise<Record<string, unknown>> {
-  const { script, statement, output } = await classifyAndPreview(input, context, category);
+  const { prepared, script, statement, output } = await classifyAndPreview(input, context, category);
   const change: PlannedChange = { category, account: context.account, sessionID: context.sessionID, statement, ...(output.reason !== undefined ? { reason: String(output.reason) } : {}), ...(script === undefined ? {} : { script: { statements: script } }) };
+  const cost = planCost(statement, prepared, context.options);
+  const changes: string[] = [];
+  if (cost.kind === "unknown" && typeof cost.note === "string") changes.push(cost.note);
+  changes.push(...((output.targets as string[] | undefined) ?? []).slice(0, 20));
+  const uris = Array.isArray(output.exportUris) ? (output.exportUris as string[]) : output.exportUri !== undefined ? [String(output.exportUri)] : [];
+  for (const uri of uris) changes.push(`Export to ${uri}.`);
+  for (const grant of previewGrants(input.sql)) {
+    changes.push(`${grant.action === "GRANT" ? "Grant" : "Revoke"} ${grant.roles.join(", ")} ${grant.action === "GRANT" ? "to" : "from"} ${grant.members.join(", ")}.`);
+  }
   return {
     method: COMMITTER[category],
     output,
-    changes: (output.targets as string[]).slice(0, 20),
-    cost: { bytes: statement.estimateBytes, usd: usdFor(statement.estimateBytes, context.options), capBytes: statement.capBytes },
+    changes: changes.length > 20 ? [...changes.slice(0, 19), `… and ${changes.length - 19} more; the SQL in the preview names them.`] : changes,
+    cost,
     trust: "untrusted",
     change,
   };
@@ -345,15 +448,20 @@ export async function planChange(category: Category, input: PlanInput, context: 
 
 /** The uncapped read's plan: committed by `run_query`, with the short time limit a cap-unenforceable read gets. */
 export async function planQuery(input: PlanInput, context: HandlerContext): Promise<Record<string, unknown>> {
-  const { statement, output } = await classifyAndPreview(input, context, "uncapped-read");
+  const { prepared, statement, output } = await classifyAndPreview(input, context, "uncapped-read");
   if (context.options.uncappedReads === "refuse") {
     throw new BigQueryError("CAP_NOT_ENFORCEABLE", "This account refuses reads the byte cap cannot bound", "Narrow the query to native tables without row access policies, or ask the person to set uncappedReads to ask.");
   }
   const query: PlannedRead = { account: context.account, sessionID: context.sessionID, statement };
+  const cost = planCost(statement, prepared, context.options);
+  const changes: string[] = [];
+  if (cost.kind === "unknown" && typeof cost.note === "string") changes.push(cost.note);
+  changes.push(...((output.targets as string[] | undefined) ?? []));
   return {
     method: "run_query",
     output,
-    cost: { bytes: statement.estimateBytes, usd: usdFor(statement.estimateBytes, context.options), capBytes: statement.capBytes },
+    changes,
+    cost,
     trust: "untrusted",
     query,
   };

@@ -104,6 +104,7 @@ describe("repository style", () => {
 
   test("every install line pins the package's version, and the changelog names it", () => {
     const { version } = JSON.parse(read("package.json")) as { version: string };
+    const expected = `v${version}`;
     const pages = [
       "README.md",
       ...readdirSync(new URL("docs/", REPO), { recursive: true })
@@ -112,11 +113,11 @@ describe("repository style", () => {
         .map((path) => `docs/${path}`),
     ];
     const pins = pages.flatMap((path) =>
-      [...read(path).matchAll(/bigquery-plugin#(v\d+\.\d+\.\d+)/g)].map((match) => ({ path, pin: match[1]! })),
+      [...read(path).matchAll(/bigquery-plugin#(beta-v\d+\.\d+\.\d+|v\d+\.\d+\.\d+(?:-beta(?:\.\d+)?)?)/g)].map((match) => ({ path, pin: match[1]! })),
     );
     expect(pins.length, "no install line pins a release tag").toBeGreaterThan(0);
-    for (const { path, pin } of pins) expect(pin, `${path} pins ${pin}`).toBe(`v${version}`);
-    const heading = read("CHANGELOG.md").match(/^## (\d+\.\d+\.\d+) \(/m);
+    for (const { path, pin } of pins) expect(pin, `${path} pins ${pin}`).toBe(expected);
+    const heading = read("CHANGELOG.md").match(/^## (\d+\.\d+\.\d+(?:-beta)?) \(/m);
     expect(heading?.[1], "the changelog's newest section").toBe(version);
   });
 
@@ -129,7 +130,7 @@ describe("repository style", () => {
     expect(jobs.plugin?.uses, "ci.yml does not call the reusable plugin CI").toBe(
       `${REUSABLE}/reusable-plugin-ci.yml@master`,
     );
-    expect(jobs.plugin?.with).toEqual({ runner: "boxd-public", install: true, "opencode-version": "2.6.4" });
+    expect(jobs.plugin?.with).toEqual({ runner: "boxd-public", install: true, "opencode-version": "2.6.7" });
     expect(jobs.pack?.steps?.map((step) => step.run), "ci.yml does not keep the pack stage").toContain("npm run pack");
     expect(jobs["repo-check"]?.uses, "ci.yml does not call the organisation repository check").toBe(
       `${REUSABLE}/reusable-repository-check.yml@master`,
@@ -231,10 +232,10 @@ describe("repository style", () => {
     expect(existsSync(new URL(".github/CODEOWNERS", REPO)), "CODEOWNERS is missing").toBe(true);
   });
 
-  test("the package is private, version 0.0.7, and its description is in house style", () => {
+  test("the package is private, version 0.0.0-beta, and its description is in house style", () => {
     const pkg = JSON.parse(read("package.json")) as { private?: boolean; description?: string; version?: string };
     expect(pkg.private, "package.json is not private").toBe(true);
-    expect(pkg.version, "the package is not 0.0.7").toBe("0.0.7");
+    expect(pkg.version, "the package is not 0.0.0-beta").toBe("0.0.0-beta");
     const description = pkg.description ?? "";
     expect(description, "the description is empty").not.toBe("");
     expect(description.length, "the description is longer than 120 characters").toBeLessThanOrEqual(120);
@@ -304,10 +305,10 @@ describe("repository style", () => {
     expect(read("mkdocs.yml"), "mkdocs.yml names a font host").not.toMatch(fontHost);
   });
 
-  test("the contract pin, lockfile, installed package and notice name v0.0.0-beta at its commit over https", () => {
-    const tag = "v0.0.0-beta";
-    const version = "0.0.0-beta";
-    const commit = "06404083bb6a9f201e05c95410afefcbee0ca570";
+  test("the contract pin, lockfile, installed package and notice name v0.0.0-beta.1 at its commit over https", () => {
+    const tag = "v0.0.0-beta.1";
+    const version = "0.0.0-beta.1";
+    const commit = "db6f0b6c3d407022e0ec8527df9063589a33fc10";
     const name = "@we-the-rebel-alliance/plugin-contract";
     const url = "git+https://github.com/we-the-rebel-alliance/plugin-contract.git";
     const pkg = JSON.parse(read("package.json")) as { devDependencies?: Record<string, string> };
@@ -320,7 +321,7 @@ describe("repository style", () => {
     expect(entry?.version, "the lockfile names another contract version").toBe(version);
     expect(entry?.resolved, "the lockfile records another contract commit or URL").toBe(`${url}#${commit}`);
     const installed = JSON.parse(read(`node_modules/${name}/package.json`)) as { version?: string };
-    expect(installed.version, "the installed contract is not 0.0.0-beta").toBe(version);
+    expect(installed.version, "the installed contract is not 0.0.0-beta.1").toBe(version);
     expect(read("NOTICE"), "NOTICE does not name the installed contract").toContain(`## ${name} ${version} (MIT)`);
     for (const path of ["README.md", "docs/reference/contract.md"]) {
       const text = read(path);
@@ -334,18 +335,43 @@ describe("repository style", () => {
     }
   });
 
-  test("no em or en dash appears in README or a docs page", () => {
+  test("no em or en dash appears in shipped prose, the fixture or the bundle", () => {
     const pages = [
       "README.md",
+      "CHANGELOG.md",
+      "fixtures/conformance.json",
+      "dist/index.js",
       ...readdirSync(new URL("docs/", REPO), { recursive: true })
         .map(String)
         .filter((path) => path.endsWith(".md"))
         .map((path) => `docs/${path}`),
+      ...readdirSync(new URL("skills/", REPO), { recursive: true })
+        .map(String)
+        .filter((path) => path.endsWith(".md"))
+        .map((path) => `skills/${path}`),
     ];
     for (const page of pages) {
       const text = read(page);
       expect(text, `${page} carries an em dash`).not.toContain("\u2014");
       expect(text, `${page} carries an en dash`).not.toContain("\u2013");
+    }
+  });
+
+  test("shipped docs, skills and the changelog use British English without contractions", () => {
+    const pages = [
+      "README.md",
+      "CHANGELOG.md",
+      "skills/bigquery/SKILL.md",
+      "skills/bigquery-sql/SKILL.md",
+      ...readdirSync(new URL("docs/", REPO), { recursive: true })
+        .map(String)
+        .filter((path) => path.endsWith(".md") && !path.startsWith("fonts/"))
+        .map((path) => `docs/${path}`),
+    ];
+    const contractions = /\b(?:can't|won't|isn't|aren't|doesn't|don't|didn't|couldn't|shouldn't|wouldn't|hasn't|haven't|hadn't|it's|that's|there's|what's|we're|we've|we'll|you're|you've|you'll|they're|they've|they'll|i'm|i've|i'll|i'd)\b/i;
+    for (const page of pages) {
+      const text = read(page);
+      expect(text, `${page} carries a contraction`).not.toMatch(contractions);
     }
   });
 });

@@ -16,7 +16,7 @@ import { registerSkills } from "./skills.js";
 export default Plugin.define({
   id: manifest.plugin.name,
   async setup(context) {
-    // An untested host is refused before anything is registered, so it leaves no half-wired plugin behind.
+    // A host that lacks a required API is refused before anything is registered, so it leaves no half-wired plugin behind.
     assertHost(context, manifest);
     const options = loadOptions(context.options);
     const stateDir = stateDirOf();
@@ -38,7 +38,7 @@ export default Plugin.define({
         accountProblems,
         revokeAccount: (alias) => revokeAliasAuth(context as unknown as AuthContext, options, stateDir, alias),
       });
-      const grant = grantWiring(context, packageFile.name);
+      const grant = grantWiring(context, packageFile.name, stateDir);
       const registration = await register(context, manifest, handlers, {
         ...(grant === undefined ? {} : { grant }),
         telemetry: { version },

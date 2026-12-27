@@ -17,6 +17,7 @@ import { WRITE_LEVEL_AVAILABLE } from "../constants.js";
 import { BigQueryError } from "../domain/errors.js";
 import { decideLevel, type Level, type LevelDecision, type Mode, SCOPES, type SignInRecord } from "../domain/levels.js";
 import { type AccountOptions, accountsOf, type Options } from "../options.js";
+import { ownValue } from "../own.js";
 import type { AccessToken, AuthPort, Identity } from "../ports.js";
 import { type ClientChoice, clientFromOption, clientRequired, resolveClient } from "./client.js";
 import { readSignIn, type StoredSignIn, signInClient, signInMetadata } from "./credential.js";
@@ -245,7 +246,7 @@ class BigQueryAuth implements AuthPort {
   // ── Names ──────────────────────────────────────────────────────────────
 
   private account(alias: string): AccountOptions {
-    const settings = accountsOf(this.options)[alias];
+    const settings = ownValue(accountsOf(this.options), alias);
     if (!settings) throw new BigQueryError("ACCOUNT_UNKNOWN", `No account named ${alias} is configured`, "Pass a configured alias; the status method lists them.");
     return settings;
   }
@@ -347,7 +348,7 @@ export function integrationMethod(input: IntegrationRequest): { integrationID: s
 /** Clear cached per-alias auth state and mark only that alias's interactive host connection as needing sign-in. */
 export async function revokeAliasAuth(context: AuthContext, options: Options, stateDir: string, alias: string): Promise<void> {
   forgetAlias(authState(options, stateDir), alias);
-  const settings = accountsOf(options)[alias];
+  const settings = ownValue(accountsOf(options), alias);
   if (settings?.mode !== "interactive") return;
   const integrationID = integrationIdFor(alias);
   const connection = await context.integration.connection.active(integrationID).catch(() => undefined);

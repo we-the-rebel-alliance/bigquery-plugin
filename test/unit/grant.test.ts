@@ -2,11 +2,14 @@
 // and durable storage, and `act` previews and commits a cancel plan through the registered RPC. The invalid cases prove
 // the verifier refuses rather than falls back to an ask or an allow.
 import { generateKeyPairSync, randomUUID } from "node:crypto";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { type ActHost, act } from "@we-the-rebel-alliance/plugin-contract/act";
 import { signGrant } from "@we-the-rebel-alliance/plugin-contract/grant";
 import { manifestHash } from "@we-the-rebel-alliance/plugin-contract/manifest";
 import { afterEach, describe, expect, test } from "vitest";
-import { METAL_ACTION_KEY } from "../../src/action-grant.js";
+import { grantStore, METAL_ACTION_KEY } from "../../src/action-grant.js";
 import plugin from "../../src/index.js";
 import { manifest, packageFile } from "../../src/manifest.js";
 import { fakeGoogle } from "../support/google.js";
@@ -19,25 +22,18 @@ const TEST_TOKEN = ["test", "token"].join("-");
 const OPTIONS = { access: "all", accounts: { work: { mode: "token", tokenEnv: TOKEN_ENV, billingProject: "alpha-analytics" } } };
 const installed = { package: packageFile.name, version: packageFile.version, directory: process.cwd(), manifest, hash: manifestHash(manifest) };
 const originalFetch = globalThis.fetch;
+const originalState = process.env.XDG_STATE_HOME;
 
 interface RpcHandler {
   (raw: unknown, call: unknown): Promise<unknown>;
 }
 
-/** A durable storage map, optionally refusing every write. */
-function storage(failWrites = false): Map<string, unknown> & { failWrites: boolean } {
-  const map = new Map<string, unknown>() as Map<string, unknown> & { failWrites: boolean };
-  map.failWrites = failWrites;
-  return map;
-}
-
 /** The smallest host context `setup` needs, with the RPC handlers it registers. */
-function makeContext(store: Map<string, unknown>) {
+function makeContext() {
   const agents = [{ id: "build", permissions: [{ action: "*", resource: "*", effect: "allow" }] }];
   const handlers: Record<string, RpcHandler> = {};
-  let failWrites = (store as { failWrites?: boolean }).failWrites === true;
   const context = {
-    app: { name: "opencode", version: "2.6.4" },
+    app: { name: "opencode", version: "2.6.7" },
     location: { directory: process.cwd() },
     options: OPTIONS,
     agent: {
@@ -60,7 +56,7 @@ function makeContext(store: Map<string, unknown>) {
     },
     tool: {
       async transform(callback: (editor: unknown) => void) {
-        callback({ namespace() {}, add() {} });
+        callback({ namespace() {}, add() {}, list: () => [], update: () => undefined });
         return { dispose: async () => undefined };
       },
     },
@@ -112,22 +108,19 @@ function makeContext(store: Map<string, unknown>) {
       },
     },
     storage: {
-      async get(key: string) {
-        return store.get(key);
+      async get() {
+        return undefined;
       },
-      async set(key: string, value: unknown) {
-        if (failWrites) throw new Error("the storage is down");
-        store.set(key, value);
+      async set() {
+        throw new Error("the non-atomic storage must not record a grant receipt");
       },
-      async remove(key: string) {
-        store.delete(key);
-      },
+      async remove() {},
       async scan() {
         return { entries: [] };
       },
     },
   };
-  return { context, handlers, setFailWrites: (value: boolean) => void (failWrites = value) };
+  return { context, handlers };
 }
 
 const rpcCall = {
@@ -145,25 +138,32 @@ async function call(handlers: Record<string, RpcHandler>, method: string, input:
 }
 
 let cleanup: (() => Promise<void>) | undefined;
+let scratch: string | undefined;
 afterEach(async () => {
   if (cleanup !== undefined) await cleanup();
   cleanup = undefined;
   globalThis.fetch = originalFetch;
   delete process.env[TOKEN_ENV];
+  if (originalState === undefined) delete process.env.XDG_STATE_HOME;
+  else process.env.XDG_STATE_HOME = originalState;
+  if (scratch !== undefined) rmSync(scratch, { recursive: true, force: true });
+  scratch = undefined;
   delete (globalThis as Record<PropertyKey, unknown>)[METAL_ACTION_KEY];
 });
 
-/** One setup, with the host's key published and the fake Google hosts answering. */
-async function host(store = storage()) {
+/** One setup, with the host's key published, a private state folder and the fake Google hosts answering. */
+async function host(stateHome?: string) {
   const google = fakeGoogle();
   globalThis.fetch = google.fetch;
   process.env[TOKEN_ENV] = TEST_TOKEN;
+  scratch = stateHome ?? mkdtempSync(join(tmpdir(), "bigquery-grant-"));
+  process.env.XDG_STATE_HOME = scratch;
   const { publicKey, privateKey } = generateKeyPairSync("ed25519");
   (globalThis as Record<PropertyKey, unknown>)[METAL_ACTION_KEY] = {
     kid: "host_test",
     publicKey: publicKey.export({ type: "spki", format: "pem" }),
   };
-  const made = makeContext(store);
+  const made = makeContext();
   const dispose = (await plugin.setup(made.context as never)) as () => Promise<void>;
   cleanup = dispose;
   const sign = (planId: string, overrides: Record<string, unknown> = {}) => {
@@ -186,7 +186,7 @@ async function host(store = storage()) {
       ...overrides,
     } as never);
   };
-  return { handlers: made.handlers, store, sign };
+  return { handlers: made.handlers, sign, stateDir: join(scratch, "bigquery-plugin") };
 }
 
 describe("host-signed action grants", () => {
@@ -221,10 +221,10 @@ describe("host-signed action grants", () => {
 
   test("a replayed grant is refused", async () => {
     const made = await host();
-    const first = (await call(made.handlers, "plan_cancel", { jobId: JOB })) as { planId: string };
+    const first = (await call(made.handlers, "plan_cancel", { jobId: JOB }, undefined, CONSUMER)) as { planId: string };
     const token = made.sign(first.planId);
     await expect(call(made.handlers, "cancel", { planId: first.planId }, token, CONSUMER)).resolves.toBeDefined();
-    const second = (await call(made.handlers, "plan_cancel", { jobId: JOB })) as { planId: string };
+    const second = (await call(made.handlers, "plan_cancel", { jobId: JOB }, undefined, CONSUMER)) as { planId: string };
     // Reuse the first token's jti on the second plan, which is what a replay looks like.
     const claims = JSON.parse(Buffer.from(token.split(".")[1]!, "base64url").toString("utf8")) as { jti: string };
     const reused = made.sign(second.planId, { jti: claims.jti });
@@ -233,7 +233,7 @@ describe("host-signed action grants", () => {
 
   test("an expired grant is refused", async () => {
     const made = await host();
-    const plan = (await call(made.handlers, "plan_cancel", { jobId: JOB })) as { planId: string };
+    const plan = (await call(made.handlers, "plan_cancel", { jobId: JOB }, undefined, CONSUMER)) as { planId: string };
     const now = Math.floor(Date.now() / 1000);
     const token = made.sign(plan.planId, { iat: now - 100, exp: now - 40 });
     await expect(call(made.handlers, "cancel", { planId: plan.planId }, token, CONSUMER)).rejects.toMatchObject({ code: "GRANT_INVALID" });
@@ -246,16 +246,46 @@ describe("host-signed action grants", () => {
       { manifest: `sha256:${"a".repeat(64)}` },
       { account: "personal" },
     ]) {
-      const plan = (await call(made.handlers, "plan_cancel", { jobId: JOB })) as { planId: string };
+      const plan = (await call(made.handlers, "plan_cancel", { jobId: JOB }, undefined, CONSUMER)) as { planId: string };
       const token = made.sign(plan.planId, overrides);
       await expect(call(made.handlers, "cancel", { planId: plan.planId }, token, CONSUMER)).rejects.toMatchObject({ code: expect.stringMatching(/^GRANT_INVALID$|^ACCOUNT_MISMATCH$/) });
     }
   });
 
-  test("a storage that cannot record the grant refuses it", async () => {
-    const made = await host(storage(true));
-    const plan = (await call(made.handlers, "plan_cancel", { jobId: JOB })) as { planId: string };
-    const token = made.sign(plan.planId);
-    await expect(call(made.handlers, "cancel", { planId: plan.planId }, token, CONSUMER)).rejects.toMatchObject({ code: "GRANT_INVALID" });
+  test("the durable receipt store is atomic across concurrent calls and restarts", async () => {
+    const stateDir = mkdtempSync(join(tmpdir(), "bigquery-grant-store-"));
+    try {
+      const claims = {
+        aud: installed.package,
+        consumer: CONSUMER,
+        capability: "bigquery.cancel",
+        account: ACCOUNT,
+        scope: {},
+        act: "bigquery.cancel",
+        digest: `sha256:${"b".repeat(64)}`,
+        manifest: installed.hash,
+        iat: 1,
+        exp: 2_000_000_000,
+        jti: "grant_single_use",
+      };
+      const store = grantStore(stateDir);
+      const results = await Promise.all([store.consume(claims as never), store.consume(claims as never)]);
+      expect(results.sort()).toEqual([false, true]);
+      await expect(grantStore(stateDir).consume(claims as never)).resolves.toBe(false);
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true });
+    }
+  });
+
+  test("the journal records grant single use instead of the legacy receipt store", async () => {
+    const stateDir = mkdtempSync(join(tmpdir(), "bigquery-grant-fail-"));
+    try {
+      const made = await host(stateDir);
+      const plan = (await call(made.handlers, "plan_cancel", { jobId: JOB }, undefined, CONSUMER)) as { planId: string };
+      const token = made.sign(plan.planId);
+      await expect(call(made.handlers, "cancel", { planId: plan.planId }, token, CONSUMER)).resolves.toBeDefined();
+    } finally {
+      rmSync(stateDir, { recursive: true, force: true });
+    }
   });
 });

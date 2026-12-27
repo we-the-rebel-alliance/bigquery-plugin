@@ -41,6 +41,26 @@ export interface FakeGoogle {
   readonly requests: Recorded[];
 }
 
+export interface FakeGoogleOptions {
+  readonly tie?: boolean | undefined;
+  readonly running?: boolean | undefined;
+  /** Synthetic result shape for oversized-result proofs; defaults to the two invented rows and three columns. */
+  readonly resultRows?: number | undefined;
+  readonly resultColumns?: number | undefined;
+  readonly longCell?: number | undefined;
+  /** Per-dry-run estimates, for plan drift proofs; a number is used for every dry run. */
+  readonly dryRunBytes?: number | readonly number[] | undefined;
+  /** Metadata versions a drift test can change between plan and commit. */
+  lastModifiedTime?: string | undefined;
+  etag?: string | undefined;
+  viewQuery?: string | undefined;
+  materializedViewQuery?: string | undefined;
+  routineBody?: string | undefined;
+  routineLastModifiedTime?: string | undefined;
+  routineEtag?: string | undefined;
+  referencedTable?: string | undefined;
+}
+
 /** The end time two jobs share when `fakeGoogle({ tie: true })` is asked: a tie a page boundary must not lose. */
 export const TIE_END = NOW - 1_700_000;
 
@@ -58,12 +78,49 @@ const dryRunOf = (body: unknown): boolean => (body as { configuration?: { dryRun
 
 const tableReference = (tableId: string) => ({ projectId: PROJECT, datasetId: DATASET, tableId });
 
+function fieldsFor(options: FakeGoogleOptions): readonly Record<string, unknown>[] {
+  const count = Math.max(3, options.resultColumns ?? 3);
+  const extra = Array.from({ length: count - 3 }, (_, index) => ({ name: `extra_${index + 1}`, type: "STRING", mode: "NULLABLE" }));
+  return [...FIELDS, ...extra];
+}
+
+function rowsFor(options: FakeGoogleOptions): readonly { readonly f: readonly { readonly v: string }[] }[] {
+  if (options.resultRows === undefined && options.longCell === undefined && options.resultColumns === undefined) return ROWS;
+  const count = options.resultRows ?? ROWS.length;
+  const columns = fieldsFor(options).length;
+  return Array.from({ length: count }, (_, row) => ({
+    f: Array.from({ length: columns }, (_, column) => ({
+      v: options.longCell !== undefined && column < 3 ? "x".repeat(options.longCell) : column === 0 ? String(row + 1) : column === 1 ? "2026-11-19" : column === 2 ? "120.50" : `extra-${column - 2}`,
+    })),
+  }));
+}
+
 /** The dry run's `statistics.query` for one statement, as BigQuery answers it. */
-function statisticsFor(sql: string): Record<string, unknown> {
+function statisticsFor(sql: string, options: FakeGoogleOptions = {}): Record<string, unknown> {
   const text = sql.trim().toUpperCase();
-  const orders = { referencedTables: [tableReference("orders")], totalBytesProcessed: "1048576", totalBytesProcessedAccuracy: "PRECISE", schema: { fields: FIELDS } };
+  const fields = fieldsFor(options);
+  const orders = { referencedTables: [tableReference(options.referencedTable ?? "orders")], totalBytesProcessed: "1048576", totalBytesProcessedAccuracy: "PRECISE", schema: { fields } };
   if (text.startsWith("CREATE TABLE")) {
-    return { statementType: "CREATE_TABLE", totalBytesProcessed: "0", totalBytesProcessedAccuracy: "PRECISE", ddlOperationPerformed: "CREATE", ddlTargetTable: tableReference("orders_copy") };
+    return {
+      statementType: "CREATE_TABLE",
+      totalBytesProcessed: text.includes("SELECT") ? "1048576" : "0",
+      totalBytesProcessedAccuracy: "PRECISE",
+      ddlOperationPerformed: "CREATE",
+      ddlTargetTable: tableReference("orders_copy"),
+      ...(text.includes("SELECT") ? { referencedTables: [tableReference(text.includes("ORDERS_MV") ? "orders_mv" : (options.referencedTable ?? "orders"))] } : {}),
+    };
+  }
+  if (text.includes("ORDERS_MV")) {
+    return { statementType: "SELECT", referencedTables: [tableReference("orders_mv")], totalBytesProcessed: "1048576", totalBytesProcessedAccuracy: "PRECISE", schema: { fields } };
+  }
+  if (text.includes("ORDERS_VIEW")) {
+    return { statementType: "SELECT", referencedLogicalViews: [tableReference("orders_view")], totalBytesProcessed: "1048576", totalBytesProcessedAccuracy: "PRECISE", schema: { fields } };
+  }
+  if (text.includes("RESTRICTED_VIEW")) {
+    return { statementType: "SELECT", referencedLogicalViews: [tableReference("restricted_view")], totalBytesProcessed: "1048576", totalBytesProcessedAccuracy: "PRECISE", schema: { fields } };
+  }
+  if (text.includes("ROUTINE_FN")) {
+    return { statementType: "SELECT", referencedTables: [tableReference("orders")], referencedRoutines: [{ projectId: PROJECT, datasetId: DATASET, routineId: "routine_fn" }], totalBytesProcessed: "1048576", totalBytesProcessedAccuracy: "PRECISE", schema: { fields } };
   }
   if (text.startsWith("DELETE")) {
     return { statementType: "DELETE", ...orders, totalBytesProcessed: "1048576", numDmlAffectedRows: "3" };
@@ -78,17 +135,17 @@ function statisticsFor(sql: string): Record<string, unknown> {
     return { statementType: "CREATE_RESERVATION", totalBytesProcessed: "0", totalBytesProcessedAccuracy: "PRECISE" };
   }
   if (text.includes("RESTRICTED_ORDERS")) {
-    return { statementType: "SELECT", referencedTables: [tableReference("restricted_orders")], totalBytesProcessed: "1048576", totalBytesProcessedAccuracy: "PRECISE", schema: { fields: FIELDS } };
+    return { statementType: "SELECT", referencedTables: [tableReference("restricted_orders")], totalBytesProcessed: "1048576", totalBytesProcessedAccuracy: "PRECISE", schema: { fields } };
   }
   return { statementType: "SELECT", ...orders };
 }
 
 /** The Job resource a run answers: finished, with what it billed and its rows' schema. */
-function jobFor(sql: string, jobId: string): Record<string, unknown> {
-  const statistics = statisticsFor(sql);
+function jobFor(sql: string, jobId: string, options: FakeGoogleOptions = {}, ref: { readonly projectId?: string; readonly location?: string } = {}): Record<string, unknown> {
+  const statistics = statisticsFor(sql, options);
   return {
     kind: "bigquery#job",
-    jobReference: { projectId: PROJECT, jobId, location: "US" },
+    jobReference: { projectId: ref.projectId ?? PROJECT, jobId, location: ref.location ?? "US" },
     configuration: { query: { query: sql }, labels: { oc_plugin: "bigquery-plugin", oc_tool: "write", oc_session: "0000000000000000" } },
     statistics: {
       creationTime: String(NOW - 60_000),
@@ -122,10 +179,12 @@ function listedJob(job: (typeof JOBS)[number], tie: boolean): Record<string, unk
 }
 
 /** The answer to one request, or Google's 404. `running` leaves every job's results incomplete, as a slow job's are. */
-function answer(request: Recorded, options: { readonly tie?: boolean | undefined; readonly running?: boolean | undefined }): Response {
+function answer(request: Recorded, options: FakeGoogleOptions, dryRuns: { count: number }): Response {
   const url = new URL(request.url);
   const path = url.pathname.replace("/bigquery/v2", "");
   const method = request.method;
+  const fields = fieldsFor(options);
+  const rows = rowsFor(options);
 
   if (path === "/tokeninfo") return json({ email: "ana@example.test", email_verified: "true" });
   if (method === "GET" && path === "/projects") return json({ projects: [{ projectReference: { projectId: PROJECT }, friendlyName: "Alpha Analytics" }], totalItems: 1 });
@@ -137,10 +196,38 @@ function answer(request: Recorded, options: { readonly tie?: boolean | undefined
   const table = /^\/projects\/[^/]+\/datasets\/[^/]+\/tables\/([^/]+)$/.exec(path);
   if (method === "GET" && table !== null) {
     const tableId = decodeURIComponent(table[1]!);
-    return json({ kind: "bigquery#table", tableReference: tableReference(tableId), type: "TABLE", location: "US", numBytes: "4096", numRows: "2", lastModifiedTime: String(NOW - 90_000), schema: { fields: FIELDS } });
+    const view = tableId === "orders_view" || tableId === "restricted_view";
+    const materializedView = tableId === "orders_mv";
+    const defaultViewQuery = tableId === "restricted_view" ? "SELECT order_id FROM restricted_orders" : "SELECT order_id FROM orders";
+    return json({
+      kind: "bigquery#table",
+      tableReference: tableReference(tableId),
+      type: view ? "VIEW" : materializedView ? "MATERIALIZED_VIEW" : "TABLE",
+      location: "US",
+      etag: options.etag ?? "etag_1",
+      numBytes: view ? undefined : "4096",
+      numRows: view ? undefined : "2",
+      lastModifiedTime: options.lastModifiedTime ?? String(NOW - 90_000),
+      ...(view ? { view: { query: options.viewQuery ?? defaultViewQuery, useLegacySql: false } } : {}),
+      ...(materializedView ? { materializedView: { query: options.materializedViewQuery ?? "SELECT order_id FROM orders" } } : {}),
+      schema: { fields: FIELDS },
+    });
+  }
+  const routine = /^\/projects\/[^/]+\/datasets\/[^/]+\/routines\/([^/]+)$/.exec(path);
+  if (method === "GET" && routine !== null) {
+    return json({
+      kind: "bigquery#routine",
+      routineReference: { projectId: PROJECT, datasetId: DATASET, routineId: decodeURIComponent(routine[1]!) },
+      etag: options.routineEtag ?? "retag_1",
+      lastModifiedTime: options.routineLastModifiedTime ?? String(NOW - 90_000),
+      routineType: "SCALAR_FUNCTION",
+      language: "SQL",
+      definitionBody: options.routineBody ?? "x + 1",
+      arguments: [{ name: "x", dataType: { typeKind: "INT64" } }],
+    });
   }
   const data = /^\/projects\/[^/]+\/datasets\/[^/]+\/tables\/([^/]+)\/data$/.exec(path);
-  if (method === "GET" && data !== null) return json({ totalRows: String(ROWS.length), rows: ROWS });
+  if (method === "GET" && data !== null) return json({ totalRows: String(rows.length), rows });
   const policies = /^\/projects\/[^/]+\/datasets\/[^/]+\/tables\/([^/]+)\/rowAccessPolicies$/.exec(path);
   if (method === "GET" && policies !== null) {
     const tableId = decodeURIComponent(policies[1]!);
@@ -151,11 +238,18 @@ function answer(request: Recorded, options: { readonly tie?: boolean | undefined
   }
   if (method === "POST" && path === `/projects/${PROJECT}/jobs`) {
     const sql = queryOf(request.body);
+    const reference = (request.body as { jobReference?: { jobId?: string; projectId?: string; location?: string } } | undefined)?.jobReference;
     // A dataset's INFORMATION_SCHEMA view is refused for this account, which makes `search` fall back to table names.
     if (/INFORMATION_SCHEMA/i.test(sql)) return failure(403, "accessDenied", "Access Denied: Table alpha-analytics:sales.INFORMATION_SCHEMA.COLUMN_FIELD_PATHS");
-    if (dryRunOf(request.body)) return json({ kind: "bigquery#job", jobReference: { projectId: PROJECT, jobId: "job_dry", location: "US" }, statistics: { query: statisticsFor(sql) } });
-    const jobId = (request.body as { jobReference?: { jobId?: string } } | undefined)?.jobReference?.jobId ?? "job_run";
-    return json(jobFor(sql, jobId));
+    if (dryRunOf(request.body)) {
+      const index = dryRuns.count++;
+      const override = typeof options.dryRunBytes === "number" ? options.dryRunBytes : Array.isArray(options.dryRunBytes) ? options.dryRunBytes[Math.min(index, options.dryRunBytes.length - 1)] : undefined;
+      const statistics = statisticsFor(sql, options);
+      if (override !== undefined) statistics["totalBytesProcessed"] = String(override);
+      return json({ kind: "bigquery#job", jobReference: { projectId: reference?.projectId ?? PROJECT, jobId: "job_dry", location: reference?.location ?? "US" }, statistics: { query: statistics } });
+    }
+    const jobId = reference?.jobId ?? "job_run";
+    return json(jobFor(sql, jobId, options, { projectId: reference?.projectId ?? PROJECT, location: reference?.location ?? "US" }));
   }
   if (method === "GET" && path === `/projects/${PROJECT}/jobs`) {
     const state = url.searchParams.get("stateFilter");
@@ -178,7 +272,7 @@ function answer(request: Recorded, options: { readonly tie?: boolean | undefined
   }
   const results = /^\/projects\/[^/]+\/queries\/([^/]+)$/.exec(path);
   if (method === "GET" && results !== null) {
-    return json({ kind: "bigquery#getQueryResultsResponse", jobReference: { projectId: PROJECT, jobId: decodeURIComponent(results[1]!), location: "US" }, jobComplete: options.running !== true, ...(options.running === true ? {} : { schema: { fields: FIELDS }, totalRows: String(ROWS.length), rows: ROWS }) });
+    return json({ kind: "bigquery#getQueryResultsResponse", jobReference: { projectId: PROJECT, jobId: decodeURIComponent(results[1]!), location: "US" }, jobComplete: options.running !== true, ...(options.running === true ? {} : { schema: { fields }, totalRows: String(rows.length), rows }) });
   }
   return failure(404, "notFound", `The fake has no answer for ${method} ${path}`);
 }
@@ -187,14 +281,15 @@ function answer(request: Recorded, options: { readonly tie?: boolean | undefined
  * A fetch that answers Google's hosts from the fixtures above and records every request. `tie` makes both listed jobs
  * end at the same time, so a page boundary between them is a timestamp tie; `running` leaves a job's results unfinished.
  */
-export function fakeGoogle(options: { readonly tie?: boolean | undefined; readonly running?: boolean | undefined } = {}): FakeGoogle {
+export function fakeGoogle(options: FakeGoogleOptions = {}): FakeGoogle {
   const requests: Recorded[] = [];
+  const dryRuns = { count: 0 };
   const fetchImpl = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
     const body = typeof init?.body === "string" ? JSON.parse(init.body) : undefined;
     const request = { method: (init?.method ?? "GET").toUpperCase(), url, ...(body === undefined ? {} : { body }) };
     requests.push(request);
-    return answer(request, options);
+    return answer(request, options, dryRuns);
   };
   return { fetch: fetchImpl as typeof globalThis.fetch, requests };
 }

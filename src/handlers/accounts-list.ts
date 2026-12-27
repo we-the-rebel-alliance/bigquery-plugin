@@ -2,6 +2,7 @@ import { accountsOf } from "@we-the-rebel-alliance/plugin-contract/accounts";
 import { TRUST } from "@we-the-rebel-alliance/plugin-contract/events";
 import type { MethodCall, MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register";
 import { BigQueryError } from "../domain/errors.js";
+import { ownValue } from "../own.js";
 import type { HandlerDeps } from "./context.js";
 import { EMPTY } from "./schemas.js";
 
@@ -40,7 +41,7 @@ export function accountsListHandler(deps: HandlerDeps): MethodHandler {
       const profiles = plan.ok ? plan.value.accounts : [];
       const accounts: Array<Record<string, unknown>> = [];
       for (const profile of profiles) {
-        const settings = deps.options.accounts?.[profile.alias];
+        const settings = ownValue(deps.options.accounts, profile.alias);
         const mode = settings?.mode ?? "interactive";
         if (mode === "token") {
           const value = settings?.tokenEnv !== undefined ? process.env[settings.tokenEnv] : undefined;

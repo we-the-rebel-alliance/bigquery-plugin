@@ -13,7 +13,7 @@ import { manifest as installed, version } from "../../src/manifest.js"
 import { loadOptions, type Options } from "../../src/options.js"
 import type { AuthPort, Ports } from "../../src/ports.js"
 import { createProvider } from "../../src/provider/index.js"
-import { type FakeGoogle, fakeGoogle } from "./google.js"
+import { type FakeGoogle, type FakeGoogleOptions, fakeGoogle } from "./google.js"
 import { testClock } from "./time.js"
 
 /** The two synthetic aliases: a work account and a personal one, both at the write level. */
@@ -97,7 +97,7 @@ export interface Harness {
 }
 
 /** The plugin's parts, with the provider client over the fake hosts. */
-export function harness(raw: Record<string, unknown> = {}, fake: { readonly tie?: boolean | undefined; readonly running?: boolean | undefined } = {}): Harness {
+export function harness(raw: Record<string, unknown> = {}, fake: FakeGoogleOptions = {}): Harness {
   const google = fakeGoogle(fake)
   const base: Record<string, unknown> = { accounts: { work: { billingProject: "alpha-analytics" }, personal: { billingProject: "alpha-analytics" } }, savedQueries: { revenue: { sql: "SELECT order_date, total FROM `alpha-analytics.sales.orders` ORDER BY order_date" } }, ...raw }
   const options = loadOptions(base)
@@ -107,7 +107,7 @@ export function harness(raw: Record<string, unknown> = {}, fake: { readonly tie?
   const ports = createProvider({ options, auth, fetch: google.fetch, clock, stateDir })
   const emissions: Emission[] = []
   const accountProblems: string[] = []
-  const handlers = createHandlers({ manifest: installed, ports, options, version, hostVersion: "2.6.4", accountProblems })
+  const handlers = createHandlers({ manifest: installed, ports, options, version, hostVersion: "2.6.7", accountProblems })
   const plan = accountsOf(installed, base as Record<string, unknown>)
   return { manifest: installed, options, ports, auth, google, handlers, profiles: plan.ok ? plan.value.accounts : [], emissions, accountProblems }
 }

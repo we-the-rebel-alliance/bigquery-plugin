@@ -168,9 +168,9 @@ export interface AuthPort {
 
 // ── Spend ────────────────────────────────────────────────────────────────
 
-/** One finished job's bill, from its actual `totalBytesBilled`. */
+/** One finished or pending job's bill, from its actual `totalBytesBilled` or its reservation. */
 export interface SpendEntry {
-  /** ISO time the job finished. */
+  /** ISO time the job finished or was reserved. */
   readonly at: string
   readonly account: string
   readonly project: string
@@ -181,12 +181,65 @@ export interface SpendEntry {
   readonly via: string
   /** A hash of the session id, never the id itself. */
   readonly session: string
+  /** Absent means `settled` for older ledger lines. */
+  readonly state?: "reserved" | "settled" | "uncertain" | "failed"
+  /** Bytes held against the budget while the job is pending or uncertain. */
+  readonly reservedBytes?: number
+  /** A validated reason for an uncertain or failed outcome. */
+  readonly reason?: string
 }
+
+/** The budget limits checked atomically with a reservation. */
+export interface SpendBudgetLimits {
+  /** The start of the local day in ms. */
+  readonly todayStart: number
+  readonly dailyBytes?: number
+  readonly sessionBytes?: number
+  readonly action: "refuse" | "warn"
+}
+
+/** One job's reservation request: the cap it may spend and the limits it must fit. */
+export interface ReservationInput {
+  readonly at: string
+  readonly account: string
+  readonly project: string
+  readonly location: string
+  readonly jobId: string
+  readonly via: string
+  readonly session: string
+  /** The provider-enforced byte cap the job would carry. */
+  readonly capBytes: number
+  /** The dry run's estimate: the job must fit its granted cap. */
+  readonly estimateBytes: number
+  /** True when the operation must keep the exact cap, as a committed plan does. */
+  readonly exactCap?: boolean
+  readonly budget?: SpendBudgetLimits
+}
+
+/** The atomic answer: a reservation with its granted cap, or why nothing was reserved. */
+export type ReservationOutcome =
+  | {
+      readonly ok: true
+      readonly capBytes: number
+      readonly today: number
+      readonly session: number
+      readonly remainingBytes?: number
+    }
+  | {
+      readonly ok: false
+      readonly reason: "budget" | "estimate"
+      readonly capBytes?: number
+      readonly today: number
+      readonly session: number
+      readonly remainingBytes?: number
+    }
 
 export interface LedgerPort {
   /** Appends one entry, atomically, under a cross-process lock. */
   record(entry: SpendEntry): Promise<void>
-  /** Bytes billed since `since` (ms), for one account, optionally one session hash. */
+  /** Atomically checks the limits and appends a reservation for one job; throws when the ledger cannot write. */
+  reserve(input: ReservationInput): Promise<ReservationOutcome>
+  /** Bytes billed plus unresolved reservations since `since` (ms), for one account, optionally one session hash. */
   spent(query: { readonly account: string; readonly since: number; readonly session?: string }): Promise<number>
 }
 

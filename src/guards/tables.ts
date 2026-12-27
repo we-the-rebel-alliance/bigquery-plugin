@@ -20,6 +20,8 @@ export interface TableFacts {
   readonly name: string
   /** `data` reads stored bytes, `view` is expanded, `external` is not BigQuery storage. */
   readonly kind: "data" | "view" | "external" | "unknown"
+  /** A materialized view stores data like a table, but its definition is version-checked like a view. */
+  readonly materialized: boolean
   readonly storage: Storage
   /** Why it is not native storage, in words built from the resource's own fields, for the cap sentence. */
   readonly whyNotNative?: string
@@ -80,6 +82,7 @@ export function tableFacts(info: TableInfo): TableFacts {
   const ref = info.tableReference
   const columns = info.schema?.fields ?? []
   const type = (info.type ?? "").toUpperCase()
+  const materialized = type === "MATERIALIZED_VIEW"
   const location = info.location
   const omni = location !== undefined && (/^aws-/i.test(location) || /^azure-/i.test(location))
   const external = info.externalDataConfiguration !== undefined || info.biglakeConfiguration !== undefined || type === "EXTERNAL" || omni
@@ -115,6 +118,7 @@ export function tableFacts(info: TableInfo): TableFacts {
     table: ref.tableId,
     name: `${ref.projectId}.${ref.datasetId}.${ref.tableId}`,
     kind,
+    materialized,
     storage,
     ...(whyNotNative ? { whyNotNative } : {}),
     columns,

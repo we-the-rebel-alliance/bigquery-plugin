@@ -25,9 +25,12 @@ Accounts are held by the **integration** mechanism: the plugin holds the credent
 1. Add the alias to `options.accounts` with at least its `billingProject`.
 2. Run `/connect` in OpenCode and choose the integration for that alias: **BigQuery** for `default`, **BigQuery (work)**
    for `work`.
-3. Approve every scope shown. The plugin asks for `openid`, `userinfo.email` and `bigquery`; choosing Read and write adds
-   `bigquery.insertdata`, which grants nothing more but which only Google's consent screen can grant.
-4. `probe({ account: "work" })` confirms the alias: it answers the account's owner (`mailto:…`) and reads no content.
+3. Approve every scope shown. The review lists the requested scopes: `openid`, `userinfo.email` and `bigquery`, plus
+   `"bigquery.insertdata"` for Read and write. After the host verifies the fresh connection, only the scopes Google
+   actually granted are shown. A wrong account, a reassigned alias or a stale callback stays `verifying` or `failed`,
+   never `connected`; a missing write marker is limited access, not a write connection.
+4. `probe({ account: "work" })` confirms the alias: it answers the account's owner (`mailto:…` when Google reports one,
+   otherwise the alias's own scheme-qualified id) and reads no content.
 
 The access token stays in memory; OpenCode's credential store holds the refresh token. The refresh is bound to a device
 key that the plugin keeps under `$XDG_STATE_HOME/bigquery-plugin/keys/`, outside the credential store. On a shared or
@@ -50,9 +53,11 @@ needs attention is reported there; a failed refresh is a redacted one-line reaso
 
 ## Levels and the dataset fence
 
-A sign-in's level is Read or Read and write. Read runs every read and refuses every commit before Google is called. The
-profile's `level` can lower an account to Read; it can never raise it. For Google itself to refuse changes, have an
-administrator grant BigQuery Job User and Data Viewer, and nothing that can write.
+A sign-in's level is Read or Read and write. Read runs every read and refuses change commits (`write`, `export`,
+`share`, `delete`, `admin`) before Google is called; it can still cancel this plugin's read jobs, save finished results
+to a local file and revoke its own local sign-in. The profile's `level` can lower an account to Read; it can never
+raise it. For Google itself to refuse changes, have an administrator grant BigQuery Job User and Data Viewer, and
+nothing that can write.
 
 The profile's `datasets` fence is checked on every path, sources included: an allow list confines every referenced
 object and every change target, and a deny entry always wins. `inline.deny` keeps a dataset's rows out of the model, so

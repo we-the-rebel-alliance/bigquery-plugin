@@ -13,7 +13,7 @@ on for this plugin's job, and the plugin keeps its REST client and its own sign-
 
 ```
 setup (src/index.ts)
-  assertHost                     refuse an untested OpenCode release
+  assertHost                     refuse a host that lacks a required API
   loadOptions                    the options, parsed with defaults
   attachAuthHost                 the credential store both the port and the sign-in share
   registerPluginAccounts         one integration per alias, through the contract's accounts module
@@ -31,17 +31,18 @@ parses its frontmatter as YAML, so a folded or literal block (`>`, `|` and their
 written text, never the marker. It checks that the frontmatter `name` equals the directory, that the description is
 non-empty and that the body is non-empty, and registers the skill through `ctx.skill.transform`; the registration is
 disposed with the plugin. A skill that cannot be read refuses setup
-with a clear error rather than loading a partial set. `test/host/skills.test.ts` proves it on the real OpenCode 2.6.4
-host: it loads the built bundle, prompts once to activate it, and reads the host's own skill list.
+with a clear error rather than loading a partial set. `test/host/skills.test.ts` proves it on the real OpenCode 2.6.7
+host: it loads the built bundle, prompts once to activate it, and reads the host's own skill list. The plugin skills are
+loaded by this repository, so no provider connection or account is needed to install them.
 
 ## The provider client
 
 `src/provider/` is the only layer that talks to Google. `endpoints.ts` names every URL once; `http.ts` sends JSON over
 `fetch` with a bearer token from the auth port, at most eight requests in flight, jittered retries for idempotent calls
-and runs that carry a client job id, and Google's failures mapped to the plugin's codes. `bigquery.ts` is the REST v2
-surface: `jobs.insert` for dry runs and runs, `jobs.getQueryResults` for rows, `jobs.get`/`jobs.list`, `jobs.cancel`,
-`projects.list`, `datasets.list`, `tables.list`/`tables.get`, `tabledata.list`, `routines.list`/`routines.get`,
-`rowAccessPolicies.list` and `tables.testIamPermissions`. The request body is built from the port's own fields, so the
+and runs that carry a client job id, and Google's failures mapped to the plugin's codes. `src/provider/bigquery.ts` is the REST v2
+surface: `jobs.insert` for dry runs and runs, `jobs.getQueryResults` for rows, `jobs.get`/`"jobs.list"`, `"jobs.cancel"`,
+`"projects.list"`, `"datasets.list"`, `"tables.list"`/`tables.get`, `"tabledata.list"`, `"routines.list"`/`routines.get`,
+`"rowAccessPolicies.list"` and `tables.testIamPermissions`. The request body is built from the port's own fields, so the
 read path cannot be turned into something else by passing extra keys: no destination table, write disposition, session
 or connection property is ever sent.
 
@@ -56,9 +57,11 @@ Every billed read goes through `guards/read.ts`:
    what the statement actually reads;
 4. the account's dataset fence, the policy-tag rule and the byte cap are checked; a condition the cap cannot bound is
    refused with a next step naming `plan_query`;
-5. the run carries the exact text, a client job id (`oc_<uuid>`), `maximumBytesBilled`, labels and a time limit;
-6. the answer is compared with its dry run (`CLASSIFICATION_DRIFT`), rows are shaped to the inline budget, and what
-   Google billed is written to the ledger.
+5. the job's whole byte cap is atomically checked against the budget and reserved in the ledger before dispatch; the
+   run carries the exact text, a client job id (`oc_<uuid>`), `maximumBytesBilled`, labels and a time limit;
+6. the answer is compared with its dry run (`CLASSIFICATION_DRIFT`), rows are shaped to the inline budget, and valid
+   measured `totalBytesBilled` settles the reservation. Missing, contradictory or over-cap usage, an ambiguous dispatch
+   or a failed settlement keeps the reservation and is surfaced as uncertain or `LEDGER_UNSETTLED`, never as zero.
 
 ## What is cached
 
@@ -68,7 +71,8 @@ provider answer is cached by the plugin: a `reader` app keeps its own cache and 
 
 ## OpenCode APIs used
 
-`@opencode/plugin` 2.6.4 only: `ctx.app.version`, `ctx.options`, `ctx.integration` (the credential store),
+`@opencode/plugin` 2.6.7 only, with OpenCode 2.6.7 as the exact supported host: `ctx.app.version`, `ctx.options`,
+`ctx.integration` (the credential store),
 `ctx.agent.list()` through the contract's status call, and what `register` uses (tools, RPC, permission, session). No
 private host package is imported.
 
@@ -77,7 +81,11 @@ private host package is imported.
 A planner returns the preview and the statement, and the contract's `register` mints the plan id, keeps the answer for
 15 minutes and spends it once. The commit receives that answer as `call.plan`, re-runs the dry run and refuses
 `PLAN_CHANGED` when the statement type, its targets, its location, whether the cap bounds it, or an estimate more than
-10 % higher differ. Nothing is written to disk for a plan.
+10 % higher differ. `register` keeps each preview and its result in `opencode/plugin-data/bigquery/execution.sqlite`
+under `$XDG_DATA_HOME` (or `~/.local/share`), readable only by that user's account, with no token: a plan stays
+committable for 15 minutes (including after a restart), an uncommitted preview is deleted at the next preview after its
+15 minutes, but a restart or a late commit attempt can keep it for seven more days, finished ones go after seven days,
+and unknown outcomes stay so nothing is sent twice.
 
 ## Known limits (live checks)
 
@@ -92,7 +100,7 @@ a call run more openly than the guarded path above.
   writes. When the dry run names no other target, the plugin uses that list as the destination and a dataset fence
   refuses a DML whose target cannot be verified. Whether a query's `referencedTables` already includes the base tables of
   its views and routines is also unconfirmed; expansion dry-runs each body, so the answer does not depend on it.
-- **Row-secured tables (L7).** The `tabledata.list` probe with no rows assumes Google refuses it on a row-secured table
+- **Row-secured tables (L7).** The `"tabledata.list"` probe with no rows assumes Google refuses it on a row-secured table
   without the `TRUE` filter; a refusal is read as row-secured, and when it answers the dry-run signal decides. Either way
   an unknown answer makes the cap unenforceable and sends the read to `plan_query`.
 - **Dry-run location (L8).** A dry-run answer is expected to carry `jobReference.location`. When it does not, the run is
