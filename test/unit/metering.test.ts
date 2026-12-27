@@ -24,7 +24,7 @@ const jobRequests = (requests: readonly { method: string; url: string; body?: un
   );
 
 const handlersWith = (h: ReturnType<typeof harness>, ports: Ports) =>
-  createHandlers({ manifest: h.manifest, ports, options: h.options, version: "0.0.0-beta", hostVersion: "2.6.7", accountProblems: [] });
+  createHandlers({ manifest: h.manifest, ports, options: h.options, version: "0.0.0-beta.1", hostVersion: "2.6.7", accountProblems: [] });
 
 describe("metering", () => {
   test("billed reads ask, uncharged metadata stays unasked, and sources declare metered unknown prices", () => {

@@ -83,9 +83,10 @@ A planner returns the preview and the statement, and the contract's `register` m
 `PLAN_CHANGED` when the statement type, its targets, its location, whether the cap bounds it, or an estimate more than
 10 % higher differ. `register` keeps each preview and its result in `opencode/plugin-data/bigquery/execution.sqlite`
 under `$XDG_DATA_HOME` (or `~/.local/share`), readable only by that user's account, with no token: a plan stays
-committable for 15 minutes (including after a restart), an uncommitted preview is deleted at the next preview after its
-15 minutes, but a restart or a late commit attempt can keep it for seven more days, finished ones go after seven days,
-and unknown outcomes stay so nothing is sent twice.
+committable for 15 minutes (including after a restart), a preview's content is deleted when its commit ends, or at the
+next preview or start after its 15 minutes if nobody commits it; its ids and times and the answer of a successful commit
+stay for at least seven days, and a commit with an unknown outcome stays on record without the content, so nothing is
+sent twice.
 
 ## Known limits (live checks)
 

@@ -117,7 +117,7 @@ describe("repository style", () => {
     );
     expect(pins.length, "no install line pins a release tag").toBeGreaterThan(0);
     for (const { path, pin } of pins) expect(pin, `${path} pins ${pin}`).toBe(expected);
-    const heading = read("CHANGELOG.md").match(/^## (\d+\.\d+\.\d+(?:-beta)?) \(/m);
+    const heading = read("CHANGELOG.md").match(/^## (\d+\.\d+\.\d+(?:-beta(?:\.\d+)?)?) \(/m);
     expect(heading?.[1], "the changelog's newest section").toBe(version);
   });
 
@@ -232,10 +232,10 @@ describe("repository style", () => {
     expect(existsSync(new URL(".github/CODEOWNERS", REPO)), "CODEOWNERS is missing").toBe(true);
   });
 
-  test("the package is private, version 0.0.0-beta, and its description is in house style", () => {
+  test("the package is private, version 0.0.0-beta.1, and its description is in house style", () => {
     const pkg = JSON.parse(read("package.json")) as { private?: boolean; description?: string; version?: string };
     expect(pkg.private, "package.json is not private").toBe(true);
-    expect(pkg.version, "the package is not 0.0.0-beta").toBe("0.0.0-beta");
+    expect(pkg.version, "the package is not 0.0.0-beta.1").toBe("0.0.0-beta.1");
     const description = pkg.description ?? "";
     expect(description, "the description is empty").not.toBe("");
     expect(description.length, "the description is longer than 120 characters").toBeLessThanOrEqual(120);
@@ -305,10 +305,10 @@ describe("repository style", () => {
     expect(read("mkdocs.yml"), "mkdocs.yml names a font host").not.toMatch(fontHost);
   });
 
-  test("the contract pin, lockfile, installed package and notice name v0.0.0-beta.1 at its commit over https", () => {
-    const tag = "v0.0.0-beta.1";
-    const version = "0.0.0-beta.1";
-    const commit = "db6f0b6c3d407022e0ec8527df9063589a33fc10";
+  test("the contract pin, lockfile, installed package and notice name v0.0.0-beta.2 at its commit over https", () => {
+    const tag = "v0.0.0-beta.2";
+    const version = "0.0.0-beta.2";
+    const commit = "e6eb2d0715665d27fbe5f921171c5de224d2c3bd";
     const name = "@we-the-rebel-alliance/plugin-contract";
     const url = "git+https://github.com/we-the-rebel-alliance/plugin-contract.git";
     const pkg = JSON.parse(read("package.json")) as { devDependencies?: Record<string, string> };
@@ -321,7 +321,7 @@ describe("repository style", () => {
     expect(entry?.version, "the lockfile names another contract version").toBe(version);
     expect(entry?.resolved, "the lockfile records another contract commit or URL").toBe(`${url}#${commit}`);
     const installed = JSON.parse(read(`node_modules/${name}/package.json`)) as { version?: string };
-    expect(installed.version, "the installed contract is not 0.0.0-beta.1").toBe(version);
+    expect(installed.version, "the installed contract is not 0.0.0-beta.2").toBe(version);
     expect(read("NOTICE"), "NOTICE does not name the installed contract").toContain(`## ${name} ${version} (MIT)`);
     for (const path of ["README.md", "docs/reference/contract.md"]) {
       const text = read(path);

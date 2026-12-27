@@ -397,7 +397,7 @@ describe("sources", () => {
       manifest: h.manifest,
       ports: h.ports,
       options: h.options,
-      version: "0.0.0-beta",
+      version: "0.0.0-beta.1",
       hostVersion: "2.6.7",
       accountProblems: [],
       revokeAccount: async (alias) => {
