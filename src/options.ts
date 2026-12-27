@@ -135,7 +135,7 @@ export function accountsOf(options: Pick<Options, "accounts">): Readonly<Record<
 /** The dataset id pattern, re-exported for the fence. */
 export { DATASET_ID };
 
-const EXAMPLE = `"plugins": [{ "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta", "options": { "access": "ask-changes" } }]`;
+const EXAMPLE = `"plugins": [{ "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.1", "options": { "access": "ask-changes" } }]`;
 
 const SAVED_PROTO_KEY = "__proto__";
 
