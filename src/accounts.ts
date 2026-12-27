@@ -43,6 +43,7 @@ export interface AccountsRequest {
   readonly onProblemsChanged?: (problems: readonly string[]) => void;
   readonly onAccountRemoved?: (alias: string) => void | Promise<void>;
   readonly onAccountsChanged?: () => void;
+  readonly onSignedIn?: (alias: string) => void;
 }
 
 export interface BigQueryAccounts {
@@ -155,6 +156,7 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
       fetch: request.fetch,
       now: request.now ?? Date.now,
       ...(request.stateDir === undefined ? {} : { stateDir: request.stateDir }),
+      ...(request.onSignedIn === undefined ? {} : { onSignedIn: request.onSignedIn }),
     });
     return [{ ...method, integrationID }];
   };
@@ -251,9 +253,10 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
           throw new BigQueryError("INPUT_INVALID", `${result.code}: ${result.what}`, result.next);
         }
         if (disposed) return strictRemoveOutput({ ...result.value, problems: [...result.value.problems] });
+        // Revoke while the removed alias is still present in live `options.accounts` so `revokeAliasAuth` sees its mode.
+        await request.onAccountRemoved?.(result.value.alias);
         const profileProblems = applyProfilesToLiveOptions(manager.profiles(), staticAccounts, options);
         setProblems([...result.value.problems, ...profileProblems]);
-        await request.onAccountRemoved?.(result.value.alias);
         request.onAccountsChanged?.();
         return strictRemoveOutput({ ...result.value, problems: lastProblems });
       });

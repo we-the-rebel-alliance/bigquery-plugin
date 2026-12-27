@@ -298,6 +298,7 @@ export interface IntegrationRequest {
   readonly fetch: typeof globalThis.fetch;
   readonly now: () => number;
   readonly stateDir?: string;
+  readonly onSignedIn?: (alias: string) => void;
 }
 
 /** The method registration `registerAccounts` passes to `ctx.integration.transform`. */
@@ -328,7 +329,15 @@ export function integrationMethod(input: IntegrationRequest): { integrationID: s
       instructions: authorization.instructions,
       expiresAt: authorization.expiresAt,
       mode: "auto" as const,
-      callback: authorization.callback.then((result) => completeSignIn({ alias, level: parsed.level, client: choice, result, state, now, extraScopes: settings.scopes ?? [], previousKeyId: previousRecord?.record.keyId })),
+      callback: authorization.callback.then((result) => {
+        const credential = completeSignIn({ alias, level: parsed.level, client: choice, result, state, now, extraScopes: settings.scopes ?? [], previousKeyId: previousRecord?.record.keyId });
+        try {
+          input.onSignedIn?.(alias);
+        } catch {
+          // An observer must never reject a sign-in that already completed.
+        }
+        return credential;
+      }),
     };
   };
 

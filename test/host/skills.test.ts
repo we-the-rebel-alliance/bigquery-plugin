@@ -167,10 +167,15 @@ describe("the built plugin on the real 2.6.7 host", () => {
     expect(existsSync(join(work, "skills"))).toBe(false);
     const quiet = await createHost();
     try {
-      const answer = (await quiet.host.skill.list({ location: { directory: work } }).catch(() => ({ data: [] }))) as { data: HostSkill[] };
+      const answer = (await quiet.host.skill.list({ location: { directory: work } })) as { data: HostSkill[] };
       for (const id of expected) {
         expect(answer.data.find((skill) => skill.id === id), `skill ${id} should stay quiet without a connected account`).toBeUndefined();
       }
+      // Even while skills are quiet, the default integration with its OAuth method is registered.
+      const integrations = (await quiet.host.integration.list({ location: { directory: work } })) as { data: { id: string; methods: { type: string }[] }[] };
+      const own = integrations.data.find((integration) => integration.id === "bigquery");
+      expect(own).toBeDefined();
+      expect(own?.methods.some((method) => method.type === "oauth")).toBe(true);
     } finally {
       await quiet.host.close();
     }

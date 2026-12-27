@@ -29,6 +29,7 @@ export default Plugin.define({
       const auth = createAuthPort({ options, fetch: globalThis.fetch, stateDir });
       const ports = createProvider({ options, auth, fetch: globalThis.fetch, stateDir });
       const accountProblems: string[] = [];
+      const revokedAliases = new Set<string>();
       let skillsSync: SkillsSync | undefined;
       let skillSurface: QuietSurface | undefined;
       const accounts = createPluginAccounts({
@@ -39,7 +40,12 @@ export default Plugin.define({
         onProblemsChanged: (problems) => {
           accountProblems.splice(0, accountProblems.length, ...problems);
         },
+        onSignedIn: (alias) => {
+          revokedAliases.delete(alias);
+          skillsSync?.sync();
+        },
         onAccountRemoved: async (alias) => {
+          revokedAliases.add(alias);
           await revokeAliasAuth(context as unknown as AuthContext, options, stateDir, alias);
         },
         onAccountsChanged: () => {
@@ -51,6 +57,10 @@ export default Plugin.define({
         const statuses: { state: "ready" | "needs_sign_in" | "error" }[] = [];
         const controller = new AbortController();
         for (const profile of accounts.profiles()) {
+          if (revokedAliases.has(profile.alias)) {
+            statuses.push({ state: "needs_sign_in" });
+            continue;
+          }
           const settings = ownValue(options.accounts, profile.alias);
           if (settings?.mode === "token") {
             const value = settings.tokenEnv !== undefined ? process.env[settings.tokenEnv] : undefined;
@@ -78,6 +88,7 @@ export default Plugin.define({
         addAccount: (input) => accounts.add(input),
         removeAccount: (input) => accounts.remove(input),
         revokeAccount: async (alias) => {
+          revokedAliases.add(alias);
           await revokeAliasAuth(context as unknown as AuthContext, options, stateDir, alias);
           skillsSync?.sync();
         },

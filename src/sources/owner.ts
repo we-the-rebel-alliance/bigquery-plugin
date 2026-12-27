@@ -5,12 +5,17 @@ import type { AuthPort } from "../ports.js";
 import { sourceError } from "./errors.js";
 
 const EMAIL_LABEL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
-const CONTROL_CHAR = /[\u0000-\u001f\u007f]/u;
+const CONTROL_CHAR = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u;
 
 /** Validate and normalise a provider-reported email address into a `mailto:` owner identity. */
 export function mailtoOwner(raw: string | undefined): EventsOwner | undefined {
   const email = raw?.trim().toLowerCase();
   if (email === undefined || email === "" || email.length > 200 || CONTROL_CHAR.test(email) || !EMAIL_LABEL.test(email)) {
+    return undefined;
+  }
+  const at = email.indexOf("@");
+  const domain = email.slice(at + 1);
+  if (domain.startsWith(".") || domain.endsWith(".") || domain.includes("..")) {
     return undefined;
   }
   return { id: `mailto:${email}`, label: email };
@@ -24,6 +29,7 @@ export function fallbackOwner(account: string): EventsOwner {
 /** Resolve the current account owner from `auth.identity`, falling back to `bigquery:account:<alias>`. */
 export async function resolveOwner(auth: Pick<AuthPort, "identity">, account: string, signal: AbortSignal): Promise<EventsOwner> {
   const identity = await auth.identity(account, signal);
+  if (identity.verified === false) return fallbackOwner(account);
   return mailtoOwner(identity.email) ?? fallbackOwner(account);
 }
 
@@ -31,8 +37,10 @@ export async function resolveOwner(auth: Pick<AuthPort, "identity">, account: st
 export async function currentMailtoOwnerId(auth: Pick<AuthPort, "identity">, account: string, signal: AbortSignal): Promise<string | undefined> {
   try {
     const identity = await auth.identity(account, signal);
+    if (identity.verified === false) return undefined;
     return mailtoOwner(identity.email)?.id;
-  } catch {
+  } catch (error) {
+    if (error instanceof BigQueryError && error.code === "CANCELLED") throw error;
     return undefined;
   }
 }

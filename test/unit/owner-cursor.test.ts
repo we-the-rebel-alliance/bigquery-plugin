@@ -32,6 +32,10 @@ describe("owner identity, cursor binding and plan/commit swap refusal", () => {
     expect(mailtoOwner("a@b@c.test")).toBeUndefined();
     expect(mailtoOwner("alice bob@example.test")).toBeUndefined();
     expect(mailtoOwner("alice\u0000@example.test")).toBeUndefined();
+    expect(mailtoOwner("alice\u0085@example.test")).toBeUndefined();
+    expect(mailtoOwner("alice@.example.test")).toBeUndefined();
+    expect(mailtoOwner("alice@example.test.")).toBeUndefined();
+    expect(mailtoOwner("alice@example..test")).toBeUndefined();
     expect(mailtoOwner(`${"a".repeat(195)}@example.test`)).toBeUndefined();
   });
 
@@ -83,6 +87,12 @@ describe("owner identity, cursor binding and plan/commit swap refusal", () => {
       )) as { change: { ownerId?: string } };
       expect(writePlan.change.ownerId).toBe("mailto:alice@example.test");
 
+      const queryPlan = (await handlers.plan_query!.run(
+        { sql: "SELECT order_id FROM `alpha-analytics.sales.restricted_orders`" },
+        testCall("work"),
+      )) as { query: { ownerId?: string } };
+      expect(queryPlan.query.ownerId).toBe("mailto:alice@example.test");
+
       const cancelPlan = (await handlers.plan_cancel!.run(
         { jobId: "oc_00000000-0000-4000-8000-000000000001" },
         testCall("work"),
@@ -98,9 +108,20 @@ describe("owner identity, cursor binding and plan/commit swap refusal", () => {
       const revokePlan = (await handlers.plan_revoke!.run({}, testCall("work"))) as { ownerId?: string };
       expect(revokePlan.ownerId).toBe("mailto:alice@example.test");
 
-      // Swap owner: every commit refuses with ACCOUNT_MISMATCH.
+      // Swap owner: every commit refuses with ACCOUNT_MISMATCH before any auth.level() or Google HTTP call.
       owners.set("work", "carol@example.test");
+      let levelCalls = 0;
+      const origLevel = h.auth.level.bind(h.auth);
+      h.auth.level = async (alias: string) => {
+        levelCalls += 1;
+        return origLevel(alias);
+      };
+      const beforeSwapRequests = h.google.requests.length;
       await expect(handlers.write!.run({ planId: "p1" }, testCall("work", { plan: writePlan }))).rejects.toMatchObject({
+        refusal: { code: "ACCOUNT_MISMATCH" },
+      });
+      expect(levelCalls).toBe(0);
+      await expect(handlers.run_query!.run({ planId: "pq1" }, testCall("work", { plan: queryPlan }))).rejects.toMatchObject({
         refusal: { code: "ACCOUNT_MISMATCH" },
       });
       await expect(handlers.cancel!.run({ planId: "p2" }, testCall("work", { plan: cancelPlan }))).rejects.toMatchObject({
@@ -112,13 +133,16 @@ describe("owner identity, cursor binding and plan/commit swap refusal", () => {
       await expect(handlers.revoke!.run({ planId: "p4" }, testCall("work", { plan: revokePlan }))).rejects.toMatchObject({
         refusal: { code: "ACCOUNT_MISMATCH" },
       });
+      expect(h.google.requests).toHaveLength(beforeSwapRequests);
 
       // Invalid stored ownerId on revoke is rejected with PLAN_INVALID.
-      await expect(
-        handlers.revoke!.run({ planId: "p5" }, testCall("work", { plan: { ...revokePlan, ownerId: "not-a-mailto" } })),
-      ).rejects.toMatchObject({
-        refusal: { code: "PLAN_INVALID" },
-      });
+      for (const badOwnerId of ["not-a-mailto", "mailto:", "mailto:not-an-email", "mailto:Alice@Example.test"]) {
+        await expect(
+          handlers.revoke!.run({ planId: "p5" }, testCall("work", { plan: { ...revokePlan, ownerId: badOwnerId } })),
+        ).rejects.toMatchObject({
+          refusal: { code: "PLAN_INVALID" },
+        });
+      }
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
     }

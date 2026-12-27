@@ -31,12 +31,16 @@ function fakeContext(storage?: ReturnType<typeof memoryStorage>) {
       },
       async transform(callback) {
         const editor = {
-          add(entry: { integrationID?: string; id?: string }) {
-            const key = entry.integrationID ?? entry.id ?? "";
-            integrations.set(key, entry);
+          update(id: string, fn: (item: Record<string, unknown>) => void) {
+            const existing = (integrations.get(id) as Record<string, unknown> | undefined) ?? { id };
+            fn(existing);
+            integrations.set(id, existing);
           },
-          set(id: string, entry: unknown) {
-            integrations.set(id, entry);
+          method: {
+            update(entry: { integrationID?: string; id?: string }) {
+              const key = entry.integrationID ?? entry.id ?? "";
+              integrations.set(key, entry);
+            },
           },
           remove(id: string) {
             integrations.delete(id);
@@ -69,6 +73,7 @@ describe("dynamic accounts", () => {
     const fake = fakeContext(storage);
     const options = loadOptions({ accounts: { work: { billingProject: "alpha-analytics" } } });
     const removed: string[] = [];
+    const seenModesDuringRemove: (string | undefined)[] = [];
     const problems: string[] = [];
     const controller = createPluginAccounts({
       context: fake.context,
@@ -78,6 +83,7 @@ describe("dynamic accounts", () => {
       onProblemsChanged: (next) => problems.splice(0, problems.length, ...next),
       onAccountRemoved: async (alias) => {
         removed.push(alias);
+        seenModesDuringRemove.push(options.accounts?.[alias]?.mode);
       },
     });
     await controller.sync();
@@ -92,7 +98,7 @@ describe("dynamic accounts", () => {
     expect(first.alias).toMatch(/^a[0-9a-f]{12}$/);
     expect("label" in first).toBe(false);
     expect("ownerId" in first).toBe(false);
-    expect(Array.isArray(first.problems)).toBe(true);
+    expect(first.problems).toEqual([]);
 
     const second = await controller.add({
       alias: "a111111111111",
@@ -103,6 +109,7 @@ describe("dynamic accounts", () => {
     expect(second.alias).toBe("a111111111111");
     expect(second.label).toBe("Beta");
     expect(second.ownerId).toBe("mailto:beta@example.test");
+    expect(second.problems).toEqual([]);
     expect(options.accounts?.[first.alias]).toEqual({ mode: "interactive" });
     expect(options.accounts?.["a111111111111"]).toEqual({ mode: "interactive", billingProject: "beta-analytics" });
 
@@ -129,6 +136,7 @@ describe("dynamic accounts", () => {
     expect(drop.removed).toBe(true);
     expect(drop.alias).toBe(first.alias);
     expect(removed).toEqual([first.alias]);
+    expect(seenModesDuringRemove).toEqual(["interactive"]);
     expect(options.accounts?.[first.alias]).toBeUndefined();
     expect(options.accounts?.["a111111111111"]).toBeDefined();
     expect(options.accounts?.["work"]).toBeDefined();

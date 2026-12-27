@@ -1,7 +1,7 @@
 import { TRUST } from "@we-the-rebel-alliance/plugin-contract/events";
 import { COMMIT_INPUT, type MethodCall, type MethodHandler, RegisterError, refusal } from "@we-the-rebel-alliance/plugin-contract/register";
 import { mapped } from "../refusals.js";
-import { assertPlanOwner, currentMailtoOwnerId } from "../sources/owner.js";
+import { assertPlanOwner, currentMailtoOwnerId, mailtoOwner } from "../sources/owner.js";
 import type { HandlerDeps } from "./context.js";
 import { EMPTY } from "./schemas.js";
 
@@ -72,8 +72,11 @@ export function revokeHandler(deps: HandlerDeps): MethodHandler {
         throw new RegisterError(refusal("PLAN_INVALID", "The stored plan is not the preview plan_revoke answered", "Plan the revoke again, then commit the new planId."));
       }
       const rawOwnerId = plan["ownerId"];
-      if (rawOwnerId !== undefined && (typeof rawOwnerId !== "string" || !rawOwnerId.startsWith("mailto:") || rawOwnerId.length > 320 || /\s/u.test(rawOwnerId))) {
-        throw new RegisterError(refusal("PLAN_INVALID", "The stored plan carries an invalid owner binding.", "Plan the revoke again, then commit the new planId."));
+      if (rawOwnerId !== undefined) {
+        const parsed = typeof rawOwnerId === "string" && rawOwnerId.startsWith("mailto:") ? mailtoOwner(rawOwnerId.slice("mailto:".length)) : undefined;
+        if (parsed === undefined || parsed.id !== rawOwnerId) {
+          throw new RegisterError(refusal("PLAN_INVALID", "The stored plan carries an invalid owner binding.", "Plan the revoke again, then commit the new planId."));
+        }
       }
       await assertPlanOwner(deps.ports.auth, call.account, rawOwnerId, call.signal);
       await deps.revokeAccount?.(call.account, call.signal);
