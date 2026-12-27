@@ -115,8 +115,8 @@ describe("conformance fixture", () => {
         ownerSwap: {
           method: "events_list",
           account: "work",
-          previousOwner: "mailto:owner-prev",
-          nextOwner: "mailto:owner-next",
+          previousOwner: "mailto:prev@example.test",
+          nextOwner: "mailto:next@example.test",
           code: "CURSOR_INVALID",
         },
       },

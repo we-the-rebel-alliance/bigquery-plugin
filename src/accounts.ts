@@ -43,7 +43,7 @@ export interface AccountsRequest {
   readonly onProblemsChanged?: (problems: readonly string[]) => void;
   readonly onAccountRemoved?: (alias: string) => void | Promise<void>;
   readonly onAccountsChanged?: () => void;
-  readonly onSignedIn?: (alias: string) => void;
+  readonly onSignedIn?: (alias: string, keyId: string) => void;
 }
 
 export interface BigQueryAccounts {
@@ -188,8 +188,10 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
   };
   const staticProfiles = (): readonly AccountProfile[] => {
     const aliases = Object.keys(staticAccounts);
-    return aliases.length > 0 ? aliases.map((alias) => ({ alias, profile: {} })) : [{ alias: "default", profile: {} }];
+    return aliases.length > 0 ? aliases.map((alias) => ({ alias, profile: { ...ownValue(staticAccounts, alias) } })) : [{ alias: "default", profile: {} }];
   };
+  const managerError = (result: { readonly code: string; readonly what: string; readonly next: string }): BigQueryError =>
+    new BigQueryError(result.code === "ACCOUNT_UNKNOWN" ? "ACCOUNT_UNKNOWN" : "INPUT_INVALID", `${result.code}: ${result.what}`, result.next);
 
   return {
     profiles: () => (manager === undefined ? staticProfiles() : manager.profiles()),
@@ -231,7 +233,7 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
         }
         const result = await manager.add(input);
         if (!result.ok) {
-          throw new BigQueryError("INPUT_INVALID", `${result.code}: ${result.what}`, result.next);
+          throw managerError(result);
         }
         if (disposed) return strictAddOutput({ ...result.value, problems: [...result.value.problems] });
         const profileProblems = applyProfilesToLiveOptions(manager.profiles(), staticAccounts, options);
@@ -250,15 +252,20 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
         }
         const result = await manager.remove(input);
         if (!result.ok) {
-          throw new BigQueryError("INPUT_INVALID", `${result.code}: ${result.what}`, result.next);
+          throw managerError(result);
         }
-        if (disposed) return strictRemoveOutput({ ...result.value, problems: [...result.value.problems] });
         // Revoke while the removed alias is still present in live `options.accounts` so `revokeAliasAuth` sees its mode.
-        await request.onAccountRemoved?.(result.value.alias);
-        const profileProblems = applyProfilesToLiveOptions(manager.profiles(), staticAccounts, options);
-        setProblems([...result.value.problems, ...profileProblems]);
-        request.onAccountsChanged?.();
-        return strictRemoveOutput({ ...result.value, problems: lastProblems });
+        // Note: `manager.remove` already removed/reloaded the integration, so host-side status marking is best-effort.
+        try {
+          await request.onAccountRemoved?.(result.value.alias);
+        } finally {
+          if (!disposed) {
+            const profileProblems = applyProfilesToLiveOptions(manager.profiles(), staticAccounts, options);
+            setProblems([...result.value.problems, ...profileProblems]);
+            request.onAccountsChanged?.();
+          }
+        }
+        return strictRemoveOutput({ ...result.value, problems: disposed ? [...result.value.problems] : lastProblems });
       });
     },
     async dispose() {

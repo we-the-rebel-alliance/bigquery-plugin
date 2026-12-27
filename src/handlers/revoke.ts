@@ -34,6 +34,7 @@ const PLAN_REVOKE_OUTPUT = {
     changes: { type: "array", maxItems: 20, items: { type: "string", minLength: 1, maxLength: 500 } },
     cost: { type: "string" },
     trust: { type: "string", enum: [TRUST] },
+    ownerId: { type: "string", minLength: 1 },
   },
   required: ["method", "output", "changes", "cost", "trust"],
   additionalProperties: false,

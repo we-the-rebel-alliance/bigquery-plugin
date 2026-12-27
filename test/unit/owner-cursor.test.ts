@@ -3,10 +3,14 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { encodeBoundCursor } from "@we-the-rebel-alliance/plugin-contract/cursor";
 import { describe, expect, test } from "vitest";
+import { signInMetadata } from "../../src/auth/credential.js";
+import { attachAuthHost, createAuthPort, revokeAliasAuth } from "../../src/auth/index.js";
+import { BigQueryError } from "../../src/domain/errors.js";
 import { createHandlers } from "../../src/handlers/index.js";
 import { version } from "../../src/manifest.js";
+import { loadOptions } from "../../src/options.js";
 import { bindingOf, decodeState } from "../../src/sources/cursor.js";
-import { mailtoOwner, ownerHash } from "../../src/sources/owner.js";
+import { currentMailtoOwnerId, mailtoOwner, ownerHash } from "../../src/sources/owner.js";
 import { harness, testCall } from "../support/harness.js";
 
 function withOwners(emails: Record<string, string>) {
@@ -127,6 +131,7 @@ describe("owner identity, cursor binding and plan/commit swap refusal", () => {
       await expect(handlers.cancel!.run({ planId: "p2" }, testCall("work", { plan: cancelPlan }))).rejects.toMatchObject({
         refusal: { code: "ACCOUNT_MISMATCH" },
       });
+      expect(levelCalls).toBe(0);
       await expect(handlers.save!.run({ planId: "p3" }, testCall("work", { plan: savePlan }))).rejects.toMatchObject({
         refusal: { code: "ACCOUNT_MISMATCH" },
       });
@@ -145,6 +150,83 @@ describe("owner identity, cursor binding and plan/commit swap refusal", () => {
       }
     } finally {
       rmSync(tempDir, { recursive: true, force: true });
+    }
+  });
+
+  test("currentMailtoOwnerId ignores unverified identity and rethrows CANCELLED", async () => {
+    const h = harness();
+    h.auth.identity = async () => ({ email: "alice@example.test", verified: false }) as never;
+    expect(await currentMailtoOwnerId(h.ports.auth, "work", new AbortController().signal)).toBeUndefined();
+
+    h.auth.identity = async () => {
+      throw new BigQueryError("CANCELLED", "cancelled", "Retry.");
+    };
+    await expect(currentMailtoOwnerId(h.ports.auth, "work", new AbortController().signal)).rejects.toMatchObject({ code: "CANCELLED" });
+  });
+
+  test("revokeAliasAuth marks the revoked credential keyId so identity and status agree even if host retains it", async () => {
+    const options = loadOptions({ accounts: { work: { mode: "interactive" } } });
+    const credential = {
+      type: "oauth",
+      metadata: signInMetadata({
+        record: {
+          version: 1,
+          level: "read",
+          acknowledged: false,
+          binding: "bound",
+          keyId: "key-revoked-1",
+          email: "alice@example.test",
+          signedInAt: "2026-12-27T00:00:00.000Z",
+        },
+        client: { source: "plugin", client: { clientId: "123.apps.googleusercontent.com" } },
+        scopes: ["https://www.googleapis.com/auth/bigquery"],
+      }),
+    };
+    const fakeAuthContext = {
+      integration: {
+        connection: {
+          active: async () => ({ id: "conn-1", type: "credential" }),
+          resolve: async () => credential,
+          status: async () => undefined,
+        },
+      },
+    };
+    const detach = attachAuthHost(
+      options,
+      {
+        active: () => fakeAuthContext.integration.connection.active(),
+        resolve: () => fakeAuthContext.integration.connection.resolve(),
+      },
+      "/tmp/bigquery-revoke-state",
+    );
+    try {
+      const auth = createAuthPort({ options, fetch: globalThis.fetch, stateDir: "/tmp/bigquery-revoke-state" });
+      expect(await auth.identity("work", new AbortController().signal)).toEqual({ email: "alice@example.test", verified: true });
+
+      await revokeAliasAuth(fakeAuthContext, options, "/tmp/bigquery-revoke-state", "work");
+      await expect(auth.identity("work", new AbortController().signal)).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+
+      // A new sign-in with a fresh keyId is immediately accepted once persisted.
+      const freshCredential = {
+        ...credential,
+        metadata: signInMetadata({
+          record: {
+            version: 1,
+            level: "read",
+            acknowledged: false,
+            binding: "bound",
+            keyId: "key-fresh-2",
+            email: "alice@example.test",
+            signedInAt: "2026-12-27T01:00:00.000Z",
+          },
+          client: { source: "plugin", client: { clientId: "123.apps.googleusercontent.com" } },
+          scopes: ["https://www.googleapis.com/auth/bigquery"],
+        }),
+      };
+      fakeAuthContext.integration.connection.resolve = async () => freshCredential;
+      expect(await auth.identity("work", new AbortController().signal)).toEqual({ email: "alice@example.test", verified: true });
+    } finally {
+      detach();
     }
   });
 });

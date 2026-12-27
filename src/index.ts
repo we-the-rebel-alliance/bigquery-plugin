@@ -5,7 +5,7 @@ import { createQuietSurface, hasConnectedAccount, type QuietSurface } from "@we-
 import { assertHost, register } from "@we-the-rebel-alliance/plugin-contract/register";
 import { createPluginAccounts } from "./accounts.js";
 import { grantWiring } from "./action-grant.js";
-import { type AuthContext, attachAuthHost, authHost, createAuthPort, revokeAliasAuth } from "./auth/index.js";
+import { type AuthContext, attachAuthHost, authHost, createAuthPort, hasPersistedSignIn, revokeAliasAuth } from "./auth/index.js";
 import { stateDirOf } from "./auth/keys.js";
 import { BigQueryError } from "./domain/errors.js";
 import { createHandlers } from "./handlers/index.js";
@@ -29,9 +29,42 @@ export default Plugin.define({
       const auth = createAuthPort({ options, fetch: globalThis.fetch, stateDir });
       const ports = createProvider({ options, auth, fetch: globalThis.fetch, stateDir });
       const accountProblems: string[] = [];
-      const revokedAliases = new Set<string>();
       let skillsSync: SkillsSync | undefined;
       let skillSurface: QuietSurface | undefined;
+      let disposed = false;
+      const signInSequence = new Map<string, number>();
+      const pendingTimers = new Set<ReturnType<typeof setTimeout>>();
+      const waitDelay = (ms: number): Promise<void> =>
+        new Promise((resolve) => {
+          const timer = setTimeout(() => {
+            pendingTimers.delete(timer);
+            resolve();
+          }, ms);
+          timer.unref?.();
+          pendingTimers.add(timer);
+        });
+      disposers.push(() => {
+        disposed = true;
+        for (const timer of pendingTimers) clearTimeout(timer);
+        pendingTimers.clear();
+      });
+      const refreshAfterSignIn = (alias: string, keyId: string): void => {
+        const seq = (signInSequence.get(alias) ?? 0) + 1;
+        signInSequence.set(alias, seq);
+        void (async () => {
+          const authCtx = context as unknown as AuthContext;
+          const delays = [0, 20, 60, 150, 350, 800];
+          for (const delay of delays) {
+            if (delay === 0) await Promise.resolve();
+            else await waitDelay(delay);
+            if (disposed || signInSequence.get(alias) !== seq) return;
+            if (await hasPersistedSignIn(authCtx, alias, keyId)) {
+              if (!disposed && signInSequence.get(alias) === seq) skillsSync?.sync();
+              return;
+            }
+          }
+        })().catch(() => undefined);
+      };
       const accounts = createPluginAccounts({
         context: context as never,
         options,
@@ -40,12 +73,9 @@ export default Plugin.define({
         onProblemsChanged: (problems) => {
           accountProblems.splice(0, accountProblems.length, ...problems);
         },
-        onSignedIn: (alias) => {
-          revokedAliases.delete(alias);
-          skillsSync?.sync();
-        },
+        onSignedIn: refreshAfterSignIn,
         onAccountRemoved: async (alias) => {
-          revokedAliases.add(alias);
+          signInSequence.set(alias, (signInSequence.get(alias) ?? 0) + 1);
           await revokeAliasAuth(context as unknown as AuthContext, options, stateDir, alias);
         },
         onAccountsChanged: () => {
@@ -57,10 +87,6 @@ export default Plugin.define({
         const statuses: { state: "ready" | "needs_sign_in" | "error" }[] = [];
         const controller = new AbortController();
         for (const profile of accounts.profiles()) {
-          if (revokedAliases.has(profile.alias)) {
-            statuses.push({ state: "needs_sign_in" });
-            continue;
-          }
           const settings = ownValue(options.accounts, profile.alias);
           if (settings?.mode === "token") {
             const value = settings.tokenEnv !== undefined ? process.env[settings.tokenEnv] : undefined;
@@ -88,7 +114,7 @@ export default Plugin.define({
         addAccount: (input) => accounts.add(input),
         removeAccount: (input) => accounts.remove(input),
         revokeAccount: async (alias) => {
-          revokedAliases.add(alias);
+          signInSequence.set(alias, (signInSequence.get(alias) ?? 0) + 1);
           await revokeAliasAuth(context as unknown as AuthContext, options, stateDir, alias);
           skillsSync?.sync();
         },

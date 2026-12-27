@@ -19,7 +19,7 @@ async function signalOf(context: HandlerContext, alias: string): Promise<{ state
   }
   try {
     const identity = await context.ports.auth.identity(alias, context.signal);
-    const owner = mailtoOwner(identity.email);
+    const owner = identity.verified === false ? undefined : mailtoOwner(identity.email);
     return { state: "ready", ...(owner !== undefined ? { owner } : {}) };
   } catch (error) {
     if (error instanceof BigQueryError && error.code === "AUTH_REQUIRED") return { state: "needs_sign_in" };

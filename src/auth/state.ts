@@ -57,6 +57,8 @@ export interface AuthState {
   readonly inflight: Map<string, Promise<CachedToken>>
   /** `DPoP-Nonce` by keyId, as Google last gave it. */
   readonly nonces: Map<string, string>
+  /** Revoked interactive credential markers by alias (`keyId`, or `conn:<id>` when no sign-in record was present). */
+  readonly revokedKeys: Map<string, Set<string>>
 }
 
 const states = new WeakMap<object, AuthState>()
@@ -65,7 +67,7 @@ const states = new WeakMap<object, AuthState>()
 export function authState(options: object, stateDir: string = stateDirOf()): AuthState {
   const found = states.get(options)
   if (found) return found
-  const state: AuthState = { stateDir, tokens: new Map(), refreshed: new Map(), rotated: new Map(), inflight: new Map(), nonces: new Map() }
+  const state: AuthState = { stateDir, tokens: new Map(), refreshed: new Map(), rotated: new Map(), inflight: new Map(), nonces: new Map(), revokedKeys: new Map() }
   states.set(options, state)
   return state
 }
@@ -87,6 +89,25 @@ export function forgetAlias(state: AuthState, alias: string): void {
   for (const key of [...state.refreshed.keys()]) if (key.startsWith(`${alias}|`)) state.refreshed.delete(key)
   for (const key of [...state.rotated.keys()]) if (key.startsWith(`${alias}|`)) state.rotated.delete(key)
   for (const key of [...state.inflight.keys()]) if (key.startsWith(`${alias}|`)) state.inflight.delete(key)
+}
+
+/** Record a revoked credential marker so every surface agrees until a fresh sign-in is persisted. */
+export function markKeyRevoked(state: AuthState, alias: string, marker: string): void {
+  let markers = state.revokedKeys.get(alias)
+  if (!markers) {
+    markers = new Set()
+    state.revokedKeys.set(alias, markers)
+  }
+  markers.add(marker)
+}
+
+/** Check whether the active credential for `alias` matches a locally revoked sign-in. */
+export function isCredentialRevoked(state: AuthState, alias: string, keyId: string | undefined, connectionId: string | undefined): boolean {
+  const markers = state.revokedKeys.get(alias)
+  if (!markers) return false
+  if (keyId !== undefined) return markers.has(keyId)
+  if (connectionId !== undefined) return markers.has(`conn:${connectionId}`)
+  return false
 }
 
 /** The OAuth credential of one integration, or undefined when there is no active connection or it is not OAuth. */

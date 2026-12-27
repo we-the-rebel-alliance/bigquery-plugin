@@ -141,8 +141,49 @@ describe("dynamic accounts", () => {
     expect(options.accounts?.["a111111111111"]).toBeDefined();
     expect(options.accounts?.["work"]).toBeDefined();
 
+    // Re-adding the removed alias in token mode succeeds cleanly and exposes the new mode.
+    const readded = await controller.add({ alias: first.alias, profile: { mode: "token", tokenEnv: "BQ_DYNAMIC_TOKEN" } });
+    expect(readded.alias).toBe(first.alias);
+    expect(options.accounts?.[first.alias]).toEqual({ mode: "token", tokenEnv: "BQ_DYNAMIC_TOKEN" });
+    await controller.remove({ alias: first.alias });
+    expect(options.accounts?.[first.alias]).toBeUndefined();
+
+    // Removing an unknown alias propagates ACCOUNT_UNKNOWN; removing a static alias fails.
+    await expect(controller.remove({ alias: "nosuchalias" })).rejects.toMatchObject({ code: "ACCOUNT_UNKNOWN" });
+    await expect(controller.remove({ alias: "work" })).rejects.toMatchObject({ code: "INPUT_INVALID" });
+
+    // Accounts add/remove RPC handlers return strict shapes without undefined fields.
+    const rpcAdded = (await handlers.accounts_add!.run({ profile: { billingProject: "gamma-analytics" } }, testCall("work"))) as Record<string, unknown>;
+    expect(String(rpcAdded["alias"])).toMatch(/^a[0-9a-f]{12}$/);
+    expect("label" in rpcAdded).toBe(false);
+    expect("ownerId" in rpcAdded).toBe(false);
+    const rpcRemoved = (await handlers.accounts_remove!.run({ alias: String(rpcAdded["alias"]) }, testCall("work"))) as Record<string, unknown>;
+    expect(rpcRemoved["removed"]).toBe(true);
+
     await controller.dispose();
     await expect(controller.add({})).rejects.toMatchObject({ code: "UNAVAILABLE" });
+  });
+
+  test("syncs live options.accounts even if onAccountRemoved throws", async () => {
+    const storage = memoryStorage();
+    const fake = fakeContext(storage);
+    const options = loadOptions({ accounts: { work: { billingProject: "alpha-analytics" } } });
+    const controller = createPluginAccounts({
+      context: fake.context,
+      options,
+      fetch: globalThis.fetch,
+      stateDir: "/tmp/bigquery-dynamic-throw",
+      onAccountRemoved: async () => {
+        throw new Error("boom");
+      },
+    });
+    await controller.sync();
+    const added = await controller.add({});
+    expect(options.accounts?.[added.alias]).toBeDefined();
+    await expect(controller.remove({ alias: added.alias })).rejects.toThrow("boom");
+    expect(options.accounts?.[added.alias]).toBeUndefined();
+    expect(controller.profiles().some((profile) => profile.alias === added.alias)).toBe(false);
+    await controller.dispose();
   });
 
   test("falls back cleanly when host provides no storage", async () => {
@@ -155,7 +196,7 @@ describe("dynamic accounts", () => {
       stateDir: "/tmp/bigquery-dynamic-nostorage",
     });
     await controller.sync();
-    expect(controller.profiles().map((profile) => profile.alias)).toEqual(["work"]);
+    expect(controller.profiles()).toEqual([{ alias: "work", profile: { mode: "interactive", billingProject: "alpha-analytics" } }]);
     await expect(controller.add({})).rejects.toMatchObject({ code: "INPUT_INVALID" });
     await expect(controller.remove({ alias: "work" })).rejects.toMatchObject({ code: "INPUT_INVALID" });
     await controller.dispose();
