@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.0-beta.3 (2026-12-27)
+
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.4, commit `df67af905f984eb7d88ec2eae63bedfa25e61bc2`.
+- **Dynamic accounts (`accounts_add` and `accounts_remove`):** adopts `createDynamicAccountsManager` with persistent host storage, registers handlers with live `getAccounts` before calling `sync()`, declares `accounts_add` and `accounts_remove` on the primary `bigquery` RPC (`class: "admin"`, `effect: "ask"`, `accounts: "none"`), keeps `status` and `accounts_list` synced live without restarting, and isolates sibling accounts on remove.
+- **Quiet skills:** gates skill registration with `createQuietSurface` until at least one account is connected, refreshing on account changes and revoke.
+- **Owner identity and swap refusal:** normalises and validates provider-issued `mailto:` owner emails, binds `bigquery.jobs` cursors with an `o` owner SHA-256 digest (refusing mismatched or unbound cursors for verified `mailto:` owners with `CURSOR_INVALID`), and records `ownerId` on change, query, cancel, save and revoke plans so commits refuse owner swaps with `ACCOUNT_MISMATCH`.
+- **Conformance:** records `accounts.isolation` and `accounts.ownerSwap` in `fixtures/conformance.json`.
+
 ## 0.0.0-beta.2 (2026-12-27)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.3, commit `adf52f959f68bab604d8a28c457f7d60a1517986`.

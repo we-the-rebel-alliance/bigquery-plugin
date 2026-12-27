@@ -37,8 +37,10 @@ export function accountsListHandler(deps: HandlerDeps): MethodHandler {
     input: EMPTY,
     output: ACCOUNTS_LIST_OUTPUT,
     async run(_input: Readonly<Record<string, unknown>>, call: MethodCall) {
-      const plan = accountsOf(deps.manifest, deps.options as unknown as Record<string, unknown>);
-      const profiles = plan.ok ? plan.value.accounts : [];
+      const profiles = deps.getProfiles ? deps.getProfiles() : (() => {
+        const plan = accountsOf(deps.manifest, deps.options as unknown as Record<string, unknown>);
+        return plan.ok ? plan.value.accounts : [];
+      })();
       const accounts: Array<Record<string, unknown>> = [];
       for (const profile of profiles) {
         const settings = ownValue(deps.options.accounts, profile.alias);

@@ -25,6 +25,7 @@ import { sessionHash } from "../guards/session.js";
 import { markUncertain, pendingWarning, provenNotDispatched, releaseReservation, settleFinishedJob, unsettledWarning } from "../guards/settle.js";
 import type { HandlerContext } from "../handlers/context.js";
 import type { JobStatus, RunRequest } from "../ports.js";
+import { assertPlanOwner } from "../sources/owner.js";
 import { assertTargetsFenced, type Classification, checkTargets, classify, hasFence } from "./plan.js";
 import { referenceTargets, referenceVersions, sameReferenceVersions } from "./references.js";
 import { type ScriptStatementInput, sameScript, scriptStatements } from "./scripts.js";
@@ -68,6 +69,7 @@ export async function commitChange(category: Category, plan: PlannedChange, cont
   // No commit at the read level, whatever the config says: the decision is Google's grant through the auth port.
   const level = await context.ports.auth.level(context.account, context.signal);
   requireWrite(level, context.account);
+  await assertPlanOwner(context.ports.auth, context.account, plan.ownerId, context.signal);
 
   const statement = plan.statement;
   const rc = readContext({ ports: context.ports, options: context.options, account: context.account, sessionID: context.sessionID, signal: context.signal, via: COMMITTER[category] });
@@ -306,6 +308,7 @@ export async function runPlannedRead(plan: PlannedRead, context: HandlerContext)
   if (context.options.uncappedReads === "refuse") {
     throw new BigQueryError("CAP_NOT_ENFORCEABLE", "This account refuses reads the byte cap cannot bound", "Narrow the query to native tables without row access policies, or ask the person to set uncappedReads to ask.");
   }
+  await assertPlanOwner(context.ports.auth, context.account, plan.ownerId, context.signal);
   const statement = plan.statement;
   if (statement.capBytes > context.options.maxBytesCeiling) {
     throw new BigQueryError(

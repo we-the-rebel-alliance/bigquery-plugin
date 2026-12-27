@@ -19,6 +19,7 @@ import { failureFor } from "../guards/jobfail.js";
 import { locationOf, projectOf, settingsOf } from "../guards/settings.js";
 import type { JobStatus, ResultPage } from "../ports.js";
 import { mapped } from "../refusals.js";
+import { assertPlanOwner, currentMailtoOwnerId } from "../sources/owner.js";
 import { type HandlerContext, type HandlerDeps, withCall } from "./context.js";
 import { commitOutput, SAVE_ACTION_OUTPUT, SAVE_INPUT, SAVE_OUTPUT } from "./schemas.js";
 
@@ -119,8 +120,10 @@ async function plan(input: SaveInput, context: HandlerContext): Promise<Record<s
     ...(rows === undefined ? {} : { rows }),
     trust: "untrusted",
   };
+  const ownerId = await currentMailtoOwnerId(context.ports.auth, context.account, context.signal);
   const save: PlannedSave = {
     account: context.account,
+    ...(ownerId === undefined ? {} : { ownerId }),
     project: job.project,
     jobId: job.jobId,
     ...(job.location !== "" ? { location: job.location } : {}),
@@ -139,6 +142,7 @@ async function plan(input: SaveInput, context: HandlerContext): Promise<Record<s
 
 /** A save commit: the plan's file, re-checked and written, with the action's output and trust mark. */
 async function saveCommit(plan: PlannedSave, context: HandlerContext): Promise<Record<string, unknown>> {
+  await assertPlanOwner(context.ports.auth, context.account, plan.ownerId, context.signal);
   const { target, status, page } = await inspect(
     {
       project: plan.project,

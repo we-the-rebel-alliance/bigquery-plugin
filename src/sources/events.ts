@@ -65,6 +65,7 @@ import type { Options } from "../options.js"
 import type { JobStatus, Ports } from "../ports.js"
 import { type Binding, bindingOf, type CursorState, type Dark, decodeState, encodeState, hashOf, iso } from "./cursor.js"
 import { sourceError } from "./errors.js"
+import { assertCursorOwner, ownerHash, resolveOwner } from "./owner.js"
 
 const MINUTE = 60_000
 const HOUR = 60 * MINUTE
@@ -223,9 +224,7 @@ class Listing {
 
 /** The owner every page names: the signed-in account, by its address when Google reports one. */
 async function ownerOf(deps: SourceDeps): Promise<EventsOwner> {
-  const identity = await deps.ports.auth.identity(deps.account, deps.signal)
-  const email = identity.email
-  return email !== undefined ? { id: `mailto:${email}`, label: email } : { id: `bigquery:account:${deps.account}`, label: `BigQuery account ${deps.account}` }
+  return resolveOwner(deps.ports.auth, deps.account, deps.signal)
 }
 
 /** The projects a page reads, in the order the walk visits them: the confirmed scope's, or the billing project. */
@@ -316,6 +315,8 @@ export async function eventsPage(deps: SourceDeps, input: unknown): Promise<Even
 
   // The register asserted the method's declared operations before this handler ran.
   const owner = await ownerOf(deps)
+  if (value.cursor !== undefined) assertCursorOwner(state.o, owner, deps.account)
+  state.o = ownerHash(owner.id)
 
   let gap: Gap | undefined
   const answerGap = (reason: Gap["reason"], since = state.e) => {
@@ -326,7 +327,7 @@ export async function eventsPage(deps: SourceDeps, input: unknown): Promise<Even
 
   // A read in progress whose floor is past what Google keeps starts again from its frontier (the start answers it).
   if (state.c !== undefined && state.f < hostNow - RETENTION_MS) {
-    state = { e: state.e, f: state.f, ...(state.d !== undefined ? { d: state.d } : {}), ...(state.g === 1 ? { g: 1 as const } : {}) }
+    state = { e: state.e, f: state.f, o: ownerHash(owner.id), ...(state.d !== undefined ? { d: state.d } : {}), ...(state.g === 1 ? { g: 1 as const } : {}) }
   }
 
   // Locations Google skipped. At a read's start one is held (its own frontier and floor in the
@@ -485,6 +486,7 @@ export async function eventsPage(deps: SourceDeps, input: unknown): Promise<Even
   const done: CursorState = {
     e: cutoff,
     f: Math.min(state.n, cutoff),
+    o: ownerHash(owner.id),
     ...(still.length > 0 ? { d: still } : {}),
   }
   return pageOf(deps, owner, scope, collected, refused, done, false, gap, binding)

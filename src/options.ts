@@ -36,7 +36,7 @@ const OAuthClientSchema = z.union([
  * One account's profile: what `options.accounts.<alias>` holds, and the schema the manifest names. Every field is
  * optional, so `{}` is the interactive default.
  */
-const AccountSchema = z
+export const AccountSchema = z
   .strictObject({
     mode: z.enum(["interactive", "token"]).default("interactive"),
     /** Can only lower the sign-in's level (design §3.1); `write` on a headless account is refused. */
@@ -135,7 +135,7 @@ export function accountsOf(options: Pick<Options, "accounts">): Readonly<Record<
 /** The dataset id pattern, re-exported for the fence. */
 export { DATASET_ID };
 
-const EXAMPLE = `"plugins": [{ "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.2", "options": { "access": "ask-changes" } }]`;
+const EXAMPLE = `"plugins": [{ "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.3", "options": { "access": "ask-changes" } }]`;
 
 const SAVED_PROTO_KEY = "__proto__";
 

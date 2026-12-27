@@ -15,6 +15,7 @@ import type { PlannedCancel, PlannedChange, PlannedRead } from "../domain/plans.
 import { failureFor } from "../guards/jobfail.js";
 import { locationOf, projectOf, settingsOf } from "../guards/settings.js";
 import { mapped } from "../refusals.js";
+import { assertPlanOwner, currentMailtoOwnerId } from "../sources/owner.js";
 import { emitChanged, type HandlerDeps, withCall } from "./context.js";
 import { ACTION_COMMIT_OUTPUT, CANCEL_INPUT, CANCEL_OUTPUT, commitOutput, PLAN_INPUT, PLAN_OUTPUT, QUERY_OUTPUT } from "./schemas.js";
 
@@ -88,12 +89,13 @@ export function changeHandlers(deps: HandlerDeps): Record<string, MethodHandler>
       const finished = failureFor(found);
       if (finished !== undefined && finished.code !== "CANCELLED") throw finished;
       const job = { project: shown.project, jobId: shown.jobId, location: shown.location };
+      const ownerId = await currentMailtoOwnerId(context.ports.auth, context.account, context.signal);
       return {
         method: "cancel",
         output: { job, jobState: found.state, trust: "untrusted" },
         changes: [`Cancel the job ${job.jobId} in ${job.project}.`],
         trust: "untrusted",
-        cancel: { account: context.account, job: ref },
+        cancel: { account: context.account, ...(ownerId === undefined ? {} : { ownerId }), job: ref },
       };
     }),
   };
@@ -105,6 +107,7 @@ export function changeHandlers(deps: HandlerDeps): Record<string, MethodHandler>
     run: mapped(async (_input, call) => {
       const plan = cancelPlanOf(call.plan);
       const context = withCall(deps, call);
+      await assertPlanOwner(context.ports.auth, context.account, plan.ownerId, context.signal);
       const { ref, found, shown } = await cancellable({ project: plan.job.projectId, jobId: plan.job.jobId, ...(plan.job.location !== undefined ? { location: plan.job.location } : {}) }, context);
       const finished = failureFor(found);
       if (finished !== undefined && finished.code !== "CANCELLED") throw finished;

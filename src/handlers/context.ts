@@ -1,6 +1,7 @@
 // What every handler receives besides its input and the register's `call`: the provider ports, the parsed options, the
 // plugin's state for status, and the resolved account and call. Handlers never touch a tool, RPC or permission door.
 
+import type { AccountProfile, DynamicAccountAddInput, DynamicAccountAddOutput, DynamicAccountRemoveInput, DynamicAccountRemoveOutput } from "@we-the-rebel-alliance/plugin-contract/accounts";
 import type { Bus } from "@we-the-rebel-alliance/plugin-contract/bus";
 import type { Manifest } from "@we-the-rebel-alliance/plugin-contract/manifest";
 import type { Options } from "../options.js";
@@ -17,6 +18,12 @@ export interface HandlerDeps {
   readonly hostVersion: string;
   /** Integration problems from account registration, one line each; status shows them. */
   readonly accountProblems: readonly string[];
+  /** Optional live profile reader backed by the dynamic accounts manager. */
+  readonly getProfiles?: () => readonly AccountProfile[];
+  /** Optional dynamic account add handler. */
+  readonly addAccount?: (input?: DynamicAccountAddInput) => Promise<DynamicAccountAddOutput>;
+  /** Optional dynamic account remove handler. */
+  readonly removeAccount?: (input: DynamicAccountRemoveInput) => Promise<DynamicAccountRemoveOutput>;
   /** Optional hook to revoke one alias's local auth state without affecting other aliases. */
   readonly revokeAccount?: ((alias: string, signal: AbortSignal) => Promise<void>) | undefined;
 }

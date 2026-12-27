@@ -111,6 +111,14 @@ describe("conformance fixture", () => {
         required: { method: "list", code: "ACCOUNT_REQUIRED" },
         unknown: { method: "list", account: "nobodyhere", code: "ACCOUNT_UNKNOWN" },
         cursors: [{ method: "events_list", account: "work", other: "personal", code: "CURSOR_INVALID" }],
+        isolation: { method: "events_list", first: "work", second: "personal", isolated: true },
+        ownerSwap: {
+          method: "events_list",
+          account: "work",
+          previousOwner: "mailto:owner-prev",
+          nextOwner: "mailto:owner-next",
+          code: "CURSOR_INVALID",
+        },
       },
       sources: {
         "bigquery.jobs": {

@@ -58,6 +58,12 @@ export const ErrorCode = {
     state: "refused",
     owner: "day0",
   },
+  ACCOUNT_MISMATCH: {
+    meaning: "The signed-in owner of the account changed between preview and commit.",
+    next: "Plan the action again for the currently signed-in account.",
+    state: "refused",
+    owner: "day0",
+  },
   CANCELLED: {
     meaning: "The call was stopped; a job it started was cancelled, and what it billed is unknown.",
     next: "Do not retry unless the user asks; jobs shows what ran.",

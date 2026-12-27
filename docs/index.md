@@ -8,7 +8,7 @@ by side.
 Queries bill the person's Google Cloud project. Every job carries a byte cap, and a read the cap cannot bound needs a
 plan the person previews.
 
-The plugin is built on [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.0.0-beta.3 with
+The plugin is built on [plugin-contract](https://github.com/we-the-rebel-alliance/plugin-contract) v0.0.0-beta.4 with
 capabilities version 2: one manifest, accounts and access through the contract's modules, and one `register` call for
 every method.
 
