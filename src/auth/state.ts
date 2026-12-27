@@ -65,6 +65,8 @@ export interface AuthState {
   readonly pendingSignInKeys: Map<string, Set<string>>
   /** Monotonic per-alias generation bumped whenever a new interactive sign-in completes. */
   readonly signInGeneration: Map<string, number>
+  /** Sign-in generation recorded for each `alias|keyId` when `completeSignIn` issued it (persists past pending confirmation). */
+  readonly keySignInGen: Map<string, number>
 }
 
 const states = new WeakMap<object, AuthState>()
@@ -84,6 +86,7 @@ export function authState(options: object, stateDir: string = stateDirOf()): Aut
     revokeGeneration: new Map(),
     pendingSignInKeys: new Map(),
     signInGeneration: new Map(),
+    keySignInGen: new Map(),
   }
   states.set(options, state)
   return state
@@ -117,9 +120,10 @@ export function bumpRevokeGeneration(state: AuthState, alias: string): number {
 }
 
 /** Advance the per-alias sign-in generation when a new interactive sign-in completes. */
-export function bumpSignInGeneration(state: AuthState, alias: string): number {
+export function bumpSignInGeneration(state: AuthState, alias: string, keyId?: string): number {
   const next = (state.signInGeneration.get(alias) ?? 0) + 1
   state.signInGeneration.set(alias, next)
+  if (keyId !== undefined) state.keySignInGen.set(answerKey(alias, keyId), next)
   return next
 }
 

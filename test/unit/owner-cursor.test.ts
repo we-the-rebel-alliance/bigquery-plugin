@@ -6,7 +6,7 @@ import { describe, expect, test } from "vitest";
 import { signInMetadata } from "../../src/auth/credential.js";
 import { attachAuthHost, createAuthPort, hasPersistedSignIn, integrationMethod, revokeAliasAuth } from "../../src/auth/index.js";
 import { generateKey, writeKey } from "../../src/auth/keys.js";
-import { authState, bumpSignInGeneration, markKeyRevoked, recordPendingSignInKey } from "../../src/auth/state.js";
+import { authState, bumpSignInGeneration, confirmPersistedKeyId, markKeyRevoked, recordPendingSignInKey } from "../../src/auth/state.js";
 import { BigQueryError } from "../../src/domain/errors.js";
 import { createHandlers } from "../../src/handlers/index.js";
 import { version } from "../../src/manifest.js";
@@ -560,6 +560,63 @@ describe("owner identity, cursor binding and plan/commit swap refusal", () => {
         expect(state.pendingSignInKeys.get("work")?.has(key2.keyId)).toBe(true);
         expect(state.revokedKeys.get("work")?.has(key2.keyId) ?? false).toBe(false);
         expect(revoked).toEqual([]);
+        // 5b. Even if confirmPersistedKeyId clears key2 from pendingSignInKeys before revoke resumes, keySignInGen keeps key2 unrevoked.
+        state.revokedKeys.delete("work");
+        state.pendingSignInKeys.delete("work");
+        let releaseResolveConfirmed!: () => void;
+        host.resolve = async () => {
+          await new Promise<void>((resolve) => {
+            releaseResolveConfirmed = resolve;
+          });
+          return cred2;
+        };
+        const revokeConfirmedPromise = (method.revoke as () => Promise<void>)();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        bumpSignInGeneration(state, "work", key2.keyId);
+        recordPendingSignInKey(state, "work", key2.keyId);
+        confirmPersistedKeyId(state, "work", key2.keyId);
+        releaseResolveConfirmed();
+        await revokeConfirmedPromise;
+        host.resolve = origResolve;
+        expect(state.pendingSignInKeys.get("work")?.has(key2.keyId) ?? false).toBe(false);
+        expect(state.revokedKeys.get("work")?.has(key2.keyId) ?? false).toBe(false);
+
+        // 6. Concurrent re-sign-in without revoke() supersedes in-flight refreshOnce and refreshSignIn for key1.
+        state.revokedKeys.delete("work");
+        state.pendingSignInKeys.delete("work");
+        activeCred = cred1;
+        refreshShouldFail = false;
+        started = armFetch();
+        const supersededSignInPromise = refresh(cred1);
+        await started;
+        bumpSignInGeneration(state, "work", key2.keyId);
+        seedCache(freshValA);
+        releaseRefresh();
+        await expect(supersededSignInPromise).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+        expect(state.tokens.get("work")?.token).toBe(freshValA);
+
+        state.tokens.delete("work");
+        started = armFetch();
+        const supersededOncePromise = auth.token("work", new AbortController().signal);
+        await started;
+        bumpSignInGeneration(state, "work", key2.keyId);
+        seedCache(freshValB);
+        releaseRefresh();
+        await expect(supersededOncePromise).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+        expect(state.tokens.get("work")?.token).toBe(freshValB);
+
+        // 7. refreshSignIn with connectionId undefined refuses a conn:<id> marker added with bumpGeneration: false post-await.
+        state.revokedKeys.delete("work");
+        state.pendingSignInKeys.delete("work");
+        const origActive = host.active;
+        host.active = async () => undefined as never;
+        started = armFetch();
+        const connFallbackPromise = refresh(cred1);
+        await started;
+        markKeyRevoked(state, "work", "conn:conn-1", { bumpGeneration: false });
+        releaseRefresh();
+        await expect(connFallbackPromise).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+        host.active = origActive;
       } finally {
         detach();
       }
