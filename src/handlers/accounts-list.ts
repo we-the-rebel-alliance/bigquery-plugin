@@ -64,7 +64,7 @@ export function accountsListHandler(deps: HandlerDeps): MethodHandler {
           ]);
           accounts.push({
             account: profile.alias,
-            ...(identity.email === undefined ? {} : { email: identity.email }),
+            ...(identity.verified === false || identity.email === undefined ? {} : { email: identity.email }),
             mode,
             level: decision.level,
             active: true,

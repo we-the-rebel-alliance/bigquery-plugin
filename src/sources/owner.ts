@@ -53,7 +53,14 @@ export async function assertPlanOwner(
   signal: AbortSignal,
 ): Promise<void> {
   if (plannedOwnerId === undefined) return;
-  const current = await currentMailtoOwnerId(auth, account, signal);
+  let current: string | undefined;
+  try {
+    const identity = await auth.identity(account, signal);
+    current = identity.verified === false ? undefined : mailtoOwner(identity.email)?.id;
+  } catch (error) {
+    if (error instanceof BigQueryError && (error.code === "CANCELLED" || error.code === "AUTH_REQUIRED")) throw error;
+    current = undefined;
+  }
   if (current !== plannedOwnerId) {
     throw new BigQueryError(
       "ACCOUNT_MISMATCH",

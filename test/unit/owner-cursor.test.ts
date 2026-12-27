@@ -4,13 +4,13 @@ import { join } from "node:path";
 import { encodeBoundCursor } from "@we-the-rebel-alliance/plugin-contract/cursor";
 import { describe, expect, test } from "vitest";
 import { signInMetadata } from "../../src/auth/credential.js";
-import { attachAuthHost, createAuthPort, revokeAliasAuth } from "../../src/auth/index.js";
+import { attachAuthHost, createAuthPort, hasPersistedSignIn, integrationMethod, revokeAliasAuth } from "../../src/auth/index.js";
 import { BigQueryError } from "../../src/domain/errors.js";
 import { createHandlers } from "../../src/handlers/index.js";
 import { version } from "../../src/manifest.js";
 import { loadOptions } from "../../src/options.js";
 import { bindingOf, decodeState } from "../../src/sources/cursor.js";
-import { currentMailtoOwnerId, mailtoOwner, ownerHash } from "../../src/sources/owner.js";
+import { assertPlanOwner, currentMailtoOwnerId, mailtoOwner, ownerHash } from "../../src/sources/owner.js";
 import { harness, testCall } from "../support/harness.js";
 
 function withOwners(emails: Record<string, string>) {
@@ -205,6 +205,9 @@ describe("owner identity, cursor binding and plan/commit swap refusal", () => {
 
       await revokeAliasAuth(fakeAuthContext, options, "/tmp/bigquery-revoke-state", "work");
       await expect(auth.identity("work", new AbortController().signal)).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+      await expect(auth.token("work", new AbortController().signal)).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+      await expect(auth.level("work", new AbortController().signal)).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+      expect(await auth.binding?.("work", new AbortController().signal)).toBeUndefined();
 
       // A new sign-in with a fresh keyId is immediately accepted once persisted.
       const freshCredential = {
@@ -224,9 +227,65 @@ describe("owner identity, cursor binding and plan/commit swap refusal", () => {
         }),
       };
       fakeAuthContext.integration.connection.resolve = async () => freshCredential;
+      expect(await hasPersistedSignIn(fakeAuthContext, options, "/tmp/bigquery-revoke-state", "work", "key-fresh-2")).toBe(true);
       expect(await auth.identity("work", new AbortController().signal)).toEqual({ email: "alice@example.test", verified: true });
+
+      // If resolve() fails transiently during revoke, conn:<id> blocks the credential even after resolve() recovers,
+      // until a fresh keyId is confirmed persisted.
+      fakeAuthContext.integration.connection.resolve = async () => {
+        throw new Error("transient");
+      };
+      await revokeAliasAuth(fakeAuthContext, options, "/tmp/bigquery-revoke-state", "work");
+      fakeAuthContext.integration.connection.resolve = async () => freshCredential;
+      await expect(auth.identity("work", new AbortController().signal)).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+
+      const newerCredential = {
+        ...credential,
+        metadata: signInMetadata({
+          record: {
+            version: 1,
+            level: "read",
+            acknowledged: false,
+            binding: "bound",
+            keyId: "key-fresh-3",
+            email: "alice@example.test",
+            signedInAt: "2026-12-27T02:00:00.000Z",
+          },
+          client: { source: "plugin", client: { clientId: "123.apps.googleusercontent.com" } },
+          scopes: ["https://www.googleapis.com/auth/bigquery"],
+        }),
+      };
+      fakeAuthContext.integration.connection.resolve = async () => newerCredential;
+      expect(await hasPersistedSignIn(fakeAuthContext, options, "/tmp/bigquery-revoke-state", "work", "key-fresh-3")).toBe(true);
+      expect(await auth.identity("work", new AbortController().signal)).toEqual({ email: "alice@example.test", verified: true });
+
+      // Direct integrationMethod.revoke() also marks the active keyId revoked.
+      const method = integrationMethod({
+        options,
+        alias: "work",
+        settings: { mode: "interactive" },
+        host: {
+          active: () => fakeAuthContext.integration.connection.active(),
+          resolve: () => fakeAuthContext.integration.connection.resolve(),
+        },
+        fetch: globalThis.fetch,
+        now: Date.now,
+        stateDir: "/tmp/bigquery-revoke-state",
+      });
+      await (method.revoke as () => Promise<void>)();
+      await expect(auth.identity("work", new AbortController().signal)).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
     } finally {
       detach();
     }
+  });
+
+  test("assertPlanOwner propagates AUTH_REQUIRED instead of masking it as ACCOUNT_MISMATCH", async () => {
+    const h = harness();
+    h.auth.identity = async () => {
+      throw new BigQueryError("AUTH_REQUIRED", "not signed in", "Sign in.");
+    };
+    await expect(assertPlanOwner(h.ports.auth, "work", "mailto:alice@example.test", new AbortController().signal)).rejects.toMatchObject({
+      code: "AUTH_REQUIRED",
+    });
   });
 });

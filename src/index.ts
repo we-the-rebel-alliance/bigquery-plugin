@@ -5,7 +5,7 @@ import { createQuietSurface, hasConnectedAccount, type QuietSurface } from "@we-
 import { assertHost, register } from "@we-the-rebel-alliance/plugin-contract/register";
 import { createPluginAccounts } from "./accounts.js";
 import { grantWiring } from "./action-grant.js";
-import { type AuthContext, attachAuthHost, authHost, createAuthPort, hasPersistedSignIn, revokeAliasAuth } from "./auth/index.js";
+import { type AuthContext, attachAuthHost, authHost, captureRevokeSnapshot, createAuthPort, hasPersistedSignIn, revokeAliasAuth } from "./auth/index.js";
 import { stateDirOf } from "./auth/keys.js";
 import { BigQueryError } from "./domain/errors.js";
 import { createHandlers } from "./handlers/index.js";
@@ -31,6 +31,7 @@ export default Plugin.define({
       const accountProblems: string[] = [];
       let skillsSync: SkillsSync | undefined;
       let skillSurface: QuietSurface | undefined;
+      let pendingSkillsSync = false;
       let disposed = false;
       const signInSequence = new Map<string, number>();
       const pendingTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -53,13 +54,16 @@ export default Plugin.define({
         signInSequence.set(alias, seq);
         void (async () => {
           const authCtx = context as unknown as AuthContext;
-          const delays = [0, 20, 60, 150, 350, 800];
+          const delays = [0, 20, 60, 150, 350, 800, 1500, 2500];
           for (const delay of delays) {
             if (delay === 0) await Promise.resolve();
             else await waitDelay(delay);
             if (disposed || signInSequence.get(alias) !== seq) return;
-            if (await hasPersistedSignIn(authCtx, alias, keyId)) {
-              if (!disposed && signInSequence.get(alias) === seq) skillsSync?.sync();
+            if (await hasPersistedSignIn(authCtx, options, stateDir, alias, keyId)) {
+              if (!disposed && signInSequence.get(alias) === seq) {
+                if (skillsSync !== undefined) skillsSync.sync();
+                else pendingSkillsSync = true;
+              }
               return;
             }
           }
@@ -74,9 +78,10 @@ export default Plugin.define({
           accountProblems.splice(0, accountProblems.length, ...problems);
         },
         onSignedIn: refreshAfterSignIn,
-        onAccountRemoved: async (alias) => {
+        beforeAccountRemoved: (alias) => captureRevokeSnapshot(context as unknown as AuthContext, options, alias),
+        onAccountRemoved: async (alias, snapshot) => {
           signInSequence.set(alias, (signInSequence.get(alias) ?? 0) + 1);
-          await revokeAliasAuth(context as unknown as AuthContext, options, stateDir, alias);
+          await revokeAliasAuth(context as unknown as AuthContext, options, stateDir, alias, snapshot);
         },
         onAccountsChanged: () => {
           skillsSync?.sync();
@@ -144,6 +149,10 @@ export default Plugin.define({
         fetchStatuses: fetchAccountStatuses,
         setConnected: (connected) => activeSurface.setConnected(connected),
       });
+      if (pendingSkillsSync) {
+        pendingSkillsSync = false;
+        skillsSync.sync();
+      }
       disposers.push(() => skillsSync?.dispose());
       return async () => {
         for (const dispose of disposers.reverse()) await dispose();

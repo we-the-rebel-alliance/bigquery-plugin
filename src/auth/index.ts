@@ -27,7 +27,7 @@ import { idTokenIdentity } from "./id-token.js";
 import { type DpopKey, readKey, stateDirOf, writeKey } from "./keys.js";
 import { checkClientRedirect } from "./redirect.js";
 import { canUseBigQuery } from "./scopes.js";
-import { type AuthHost, type AuthState, activeCredential, answerKey, attachHost, authState, type CachedToken, forgetAlias, type HostConnection, type HostCredential, isCredentialRevoked, markKeyRevoked, reportNeedsSignIn } from "./state.js";
+import { type AuthHost, type AuthState, activeCredential, answerKey, attachHost, authState, type CachedToken, confirmPersistedKeyId, forgetAlias, type HostConnection, type HostCredential, isCredentialRevoked, markKeyRevoked, reportNeedsSignIn } from "./state.js";
 
 export interface AuthDeps {
   readonly options: Options;
@@ -120,7 +120,11 @@ class BigQueryAuth implements AuthPort {
     const host = this.state.host;
     if (!host) return undefined;
     const active = await activeCredential(host, integrationIdFor(alias));
-    return active ? readSignIn(active.credential.metadata)?.record.binding : undefined;
+    if (!active) return undefined;
+    const stored = readSignIn(active.credential.metadata);
+    const connectionId = typeof active.connection.id === "string" && active.connection.id !== "" ? active.connection.id : undefined;
+    if (isCredentialRevoked(this.state, alias, stored?.record.keyId, connectionId)) return undefined;
+    return stored?.record.binding;
   }
 
   // ── Interactive ────────────────────────────────────────────────────────
@@ -353,41 +357,66 @@ export function integrationMethod(input: IntegrationRequest): { integrationID: s
     refresh: (credential: HostCredential) => refreshSignIn({ alias, name, credential, state, fetch, now }),
     // Google's /revoke endpoint is project-wide (design §3.1), so per-alias revoke clears only this alias's local auth state.
     revoke: async () => {
+      const snapshot = await activeCredential(host, integrationID).catch(() => undefined);
+      if (snapshot !== undefined) {
+        const stored = readSignIn(snapshot.credential.metadata);
+        const marker =
+          stored?.record.keyId ?? (typeof snapshot.connection.id === "string" && snapshot.connection.id !== "" ? `conn:${snapshot.connection.id}` : undefined);
+        if (marker !== undefined) markKeyRevoked(state, alias, marker);
+      }
       forgetAlias(state, alias);
     },
     label: (credential: HostCredential) => readSignIn(credential.metadata)?.record.email ?? alias,
   };
 }
 
-/** Clear cached per-alias auth state and mark only that alias's interactive host connection as needing sign-in. */
-export async function revokeAliasAuth(context: AuthContext, options: Options, stateDir: string, alias: string): Promise<void> {
-  const state = authState(options, stateDir);
-  forgetAlias(state, alias);
+/** Snapshot of the active interactive connection captured before a destructive operation removes or reloads it. */
+export interface RevokeSnapshot {
+  readonly integrationID: string;
+  readonly connection: HostConnection;
+  readonly marker?: string;
+}
+
+/** Capture the active credential marker for an interactive alias (before `manager.remove` reloads the integration). */
+export async function captureRevokeSnapshot(context: AuthContext, options: Options, alias: string): Promise<RevokeSnapshot | undefined> {
   const settings = ownValue(accountsOf(options), alias);
-  if (settings?.mode !== "interactive") return;
+  if (settings !== undefined && settings.mode !== "interactive") return undefined;
   const integrationID = integrationIdFor(alias);
   const connection = await context.integration.connection.active(integrationID).catch(() => undefined);
-  if (!connection) return;
+  if (!connection) return undefined;
   const credential = await context.integration.connection.resolve(connection).catch(() => undefined);
   const stored = credential ? readSignIn(credential.metadata) : undefined;
   const marker = stored?.record.keyId ?? (typeof connection.id === "string" && connection.id !== "" ? `conn:${connection.id}` : undefined);
-  if (marker !== undefined) markKeyRevoked(state, alias, marker);
+  return { integrationID, connection, ...(marker === undefined ? {} : { marker }) };
+}
+
+/** Clear cached per-alias auth state and mark only that alias's interactive host connection as needing sign-in. */
+export async function revokeAliasAuth(context: AuthContext, options: Options, stateDir: string, alias: string, preCaptured?: RevokeSnapshot): Promise<void> {
+  const state = authState(options, stateDir);
+  forgetAlias(state, alias);
+  const settings = ownValue(accountsOf(options), alias);
+  if (settings !== undefined && settings.mode !== "interactive") return;
+  const snapshot = preCaptured ?? (await captureRevokeSnapshot(context, options, alias));
+  if (!snapshot) return;
+  if (snapshot.marker !== undefined) markKeyRevoked(state, alias, snapshot.marker);
   if (!context.integration.connection.status) return;
   await context.integration.connection
     .status({
-      integrationID,
-      connection,
+      integrationID: snapshot.integrationID,
+      connection: snapshot.connection,
       status: { status: "needs_auth", message: `BigQuery sign-in revoked for ${alias}. Sign in again.` },
     })
     .catch(() => undefined);
 }
 
 /** Check whether the host has persisted the given sign-in `keyId` for `alias` (without calling Google). */
-export async function hasPersistedSignIn(context: AuthContext, alias: string, keyId: string): Promise<boolean> {
+export async function hasPersistedSignIn(context: AuthContext, options: Options, stateDir: string, alias: string, keyId: string): Promise<boolean> {
   const integrationID = integrationIdFor(alias);
   const found = await activeCredential(authHost(context), integrationID);
   if (!found) return false;
-  return readSignIn(found.credential.metadata)?.record.keyId === keyId;
+  if (readSignIn(found.credential.metadata)?.record.keyId !== keyId) return false;
+  confirmPersistedKeyId(authState(options, stateDir), alias, keyId);
+  return true;
 }
 
 /** Builds the credential a completed sign-in leaves in OpenCode's store. Access tokens stay in memory: `access` is empty. */
@@ -424,6 +453,9 @@ async function refreshSignIn(input: { readonly alias: string; readonly name: str
   const stored = readSignIn(input.credential.metadata);
   if (!stored) {
     throw new BigQueryError("AUTH_REQUIRED", `The stored Google sign-in for ${input.alias} has no sign-in record`, `Run /connect and choose ${input.name} to sign in again.`);
+  }
+  if (isCredentialRevoked(input.state, input.alias, stored.record.keyId, undefined)) {
+    throw new BigQueryError("AUTH_REQUIRED", `The Google sign-in for ${input.alias} has been revoked`, `Run /connect and choose ${input.name} to sign in again.`);
   }
   const key = readKey(input.state.stateDir, input.alias, stored.record.keyId);
   if (!key) {

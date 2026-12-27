@@ -14,7 +14,7 @@ import {
   type DynamicAccountsManager,
   registerAccounts,
 } from "@we-the-rebel-alliance/plugin-contract/accounts";
-import { type AuthContext, authHost, integrationMethod } from "./auth/index.js";
+import { type AuthContext, authHost, integrationMethod, type RevokeSnapshot } from "./auth/index.js";
 import { BigQueryError } from "./domain/errors.js";
 import { manifest } from "./manifest.js";
 import { type AccountOptions, AccountSchema, type Options } from "./options.js";
@@ -41,7 +41,8 @@ export interface AccountsRequest {
   readonly now?: () => number;
   readonly stateDir?: string;
   readonly onProblemsChanged?: (problems: readonly string[]) => void;
-  readonly onAccountRemoved?: (alias: string) => void | Promise<void>;
+  readonly beforeAccountRemoved?: (alias: string) => Promise<RevokeSnapshot | undefined>;
+  readonly onAccountRemoved?: (alias: string, snapshot?: RevokeSnapshot) => void | Promise<void>;
   readonly onAccountsChanged?: () => void;
   readonly onSignedIn?: (alias: string, keyId: string) => void;
 }
@@ -250,14 +251,18 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
         if (manager === undefined) {
           throw new BigQueryError("INPUT_INVALID", "This host does not provide persistent storage for dynamic accounts", "Remove static accounts from options.accounts in opencode.json and reload.");
         }
+        const isDynamicTarget =
+          ownValue(staticAccounts, input.alias) === undefined &&
+          manager.profiles().some((profile) => profile.alias === input.alias);
+        // Snapshot the active credential marker before `manager.remove` removes/reloads the integration.
+        const snapshot = isDynamicTarget ? await request.beforeAccountRemoved?.(input.alias) : undefined;
         const result = await manager.remove(input);
         if (!result.ok) {
           throw managerError(result);
         }
         // Revoke while the removed alias is still present in live `options.accounts` so `revokeAliasAuth` sees its mode.
-        // Note: `manager.remove` already removed/reloaded the integration, so host-side status marking is best-effort.
         try {
-          await request.onAccountRemoved?.(result.value.alias);
+          await request.onAccountRemoved?.(result.value.alias, snapshot);
         } finally {
           if (!disposed) {
             const profileProblems = applyProfilesToLiveOptions(manager.profiles(), staticAccounts, options);

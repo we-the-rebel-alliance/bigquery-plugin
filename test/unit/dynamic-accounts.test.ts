@@ -74,6 +74,7 @@ describe("dynamic accounts", () => {
     const options = loadOptions({ accounts: { work: { billingProject: "alpha-analytics" } } });
     const removed: string[] = [];
     const seenModesDuringRemove: (string | undefined)[] = [];
+    const capturedSnapshots: string[] = [];
     const problems: string[] = [];
     const controller = createPluginAccounts({
       context: fake.context,
@@ -81,9 +82,16 @@ describe("dynamic accounts", () => {
       fetch: globalThis.fetch,
       stateDir: "/tmp/bigquery-dynamic-test",
       onProblemsChanged: (next) => problems.splice(0, problems.length, ...next),
-      onAccountRemoved: async (alias) => {
+      beforeAccountRemoved: async (alias) => {
+        capturedSnapshots.push(alias);
+        return { integrationID: `bigquery-${alias}`, connection: { id: `conn-${alias}`, type: "credential" }, marker: `key-${alias}` };
+      },
+      onAccountRemoved: async (alias, snapshot) => {
         removed.push(alias);
         seenModesDuringRemove.push(options.accounts?.[alias]?.mode);
+        if (options.accounts?.[alias]?.mode === "interactive") {
+          expect(snapshot?.marker).toBe(`key-${alias}`);
+        }
       },
     });
     await controller.sync();
@@ -135,6 +143,7 @@ describe("dynamic accounts", () => {
     const drop = await controller.remove({ alias: first.alias });
     expect(drop.removed).toBe(true);
     expect(drop.alias).toBe(first.alias);
+    expect(capturedSnapshots).toEqual([first.alias]);
     expect(removed).toEqual([first.alias]);
     expect(seenModesDuringRemove).toEqual(["interactive"]);
     expect(options.accounts?.[first.alias]).toBeUndefined();

@@ -105,9 +105,22 @@ export function markKeyRevoked(state: AuthState, alias: string, marker: string):
 export function isCredentialRevoked(state: AuthState, alias: string, keyId: string | undefined, connectionId: string | undefined): boolean {
   const markers = state.revokedKeys.get(alias)
   if (!markers) return false
-  if (keyId !== undefined) return markers.has(keyId)
-  if (connectionId !== undefined) return markers.has(`conn:${connectionId}`)
+  if (keyId !== undefined && markers.has(keyId)) return true
+  if (connectionId !== undefined && markers.has(`conn:${connectionId}`)) return true
   return false
+}
+
+/**
+ * Clear connection-level fallback revocation markers for `alias` once a fresh sign-in `keyId` (not itself revoked)
+ * has been confirmed persisted by the host.
+ */
+export function confirmPersistedKeyId(state: AuthState, alias: string, keyId: string): void {
+  const markers = state.revokedKeys.get(alias)
+  if (!markers || markers.has(keyId)) return
+  for (const marker of [...markers]) {
+    if (marker.startsWith("conn:")) markers.delete(marker)
+  }
+  if (markers.size === 0) state.revokedKeys.delete(alias)
 }
 
 /** The OAuth credential of one integration, or undefined when there is no active connection or it is not OAuth. */
