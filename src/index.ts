@@ -59,7 +59,7 @@ export default Plugin.define({
             if (delay === 0) await Promise.resolve();
             else await waitDelay(delay);
             if (disposed || signInSequence.get(alias) !== seq) return;
-            if (await hasPersistedSignIn(authCtx, options, stateDir, alias, keyId)) {
+            if (await hasPersistedSignIn(authCtx, options, stateDir, alias, keyId, () => !disposed && signInSequence.get(alias) === seq)) {
               if (!disposed && signInSequence.get(alias) === seq) {
                 if (skillsSync !== undefined) skillsSync.sync();
                 else pendingSkillsSync = true;
@@ -78,6 +78,10 @@ export default Plugin.define({
           accountProblems.splice(0, accountProblems.length, ...problems);
         },
         onSignedIn: refreshAfterSignIn,
+        onAccountRevoked: (alias) => {
+          signInSequence.set(alias, (signInSequence.get(alias) ?? 0) + 1);
+          skillsSync?.sync();
+        },
         beforeAccountRemoved: (alias) => captureRevokeSnapshot(context as unknown as AuthContext, options, alias),
         onAccountRemoved: async (alias, snapshot) => {
           signInSequence.set(alias, (signInSequence.get(alias) ?? 0) + 1);

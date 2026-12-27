@@ -45,6 +45,7 @@ export interface AccountsRequest {
   readonly onAccountRemoved?: (alias: string, snapshot?: RevokeSnapshot) => void | Promise<void>;
   readonly onAccountsChanged?: () => void;
   readonly onSignedIn?: (alias: string, keyId: string) => void;
+  readonly onAccountRevoked?: (alias: string) => void;
 }
 
 export interface BigQueryAccounts {
@@ -103,7 +104,7 @@ function applyProfilesToLiveOptions(
   staticAccounts: Readonly<Record<string, AccountOptions>>,
   options: Options,
 ): readonly string[] {
-  const nextAccounts: Record<string, AccountOptions> = {};
+  const nextAccounts: Record<string, AccountOptions> = Object.create(null);
   const problems: string[] = [];
   for (const entry of profiles) {
     const staticProfile = ownValue(staticAccounts, entry.alias);
@@ -158,6 +159,7 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
       now: request.now ?? Date.now,
       ...(request.stateDir === undefined ? {} : { stateDir: request.stateDir }),
       ...(request.onSignedIn === undefined ? {} : { onSignedIn: request.onSignedIn }),
+      ...(request.onAccountRevoked === undefined ? {} : { onRevoked: request.onAccountRevoked }),
     });
     return [{ ...method, integrationID }];
   };
@@ -252,6 +254,7 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
           throw new BigQueryError("INPUT_INVALID", "This host does not provide persistent storage for dynamic accounts", "Remove static accounts from options.accounts in opencode.json and reload.");
         }
         const isDynamicTarget =
+          input.alias !== "default" &&
           ownValue(staticAccounts, input.alias) === undefined &&
           manager.profiles().some((profile) => profile.alias === input.alias);
         // Snapshot the active credential marker before `manager.remove` removes/reloads the integration.

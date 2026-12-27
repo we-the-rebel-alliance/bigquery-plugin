@@ -5,6 +5,7 @@ import { encodeBoundCursor } from "@we-the-rebel-alliance/plugin-contract/cursor
 import { describe, expect, test } from "vitest";
 import { signInMetadata } from "../../src/auth/credential.js";
 import { attachAuthHost, createAuthPort, hasPersistedSignIn, integrationMethod, revokeAliasAuth } from "../../src/auth/index.js";
+import { authState, recordPendingSignInKey } from "../../src/auth/state.js";
 import { BigQueryError } from "../../src/domain/errors.js";
 import { createHandlers } from "../../src/handlers/index.js";
 import { version } from "../../src/manifest.js";
@@ -259,7 +260,8 @@ describe("owner identity, cursor binding and plan/commit swap refusal", () => {
       expect(await hasPersistedSignIn(fakeAuthContext, options, "/tmp/bigquery-revoke-state", "work", "key-fresh-3")).toBe(true);
       expect(await auth.identity("work", new AbortController().signal)).toEqual({ email: "alice@example.test", verified: true });
 
-      // Direct integrationMethod.revoke() also marks the active keyId revoked.
+      // Direct integrationMethod.revoke() also marks the active keyId revoked and notifies onRevoked.
+      const revokedEvents: string[] = [];
       const method = integrationMethod({
         options,
         alias: "work",
@@ -271,9 +273,51 @@ describe("owner identity, cursor binding and plan/commit swap refusal", () => {
         fetch: globalThis.fetch,
         now: Date.now,
         stateDir: "/tmp/bigquery-revoke-state",
+        onRevoked: (revokedAlias) => {
+          revokedEvents.push(revokedAlias);
+        },
       });
       await (method.revoke as () => Promise<void>)();
+      expect(revokedEvents).toEqual(["work"]);
       await expect(auth.identity("work", new AbortController().signal)).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+
+      // Direct integrationMethod.revoke() keeps the conn:<id> fallback when host.resolve() fails transiently.
+      const fourthCredential = {
+        ...credential,
+        metadata: signInMetadata({
+          record: {
+            version: 1,
+            level: "read",
+            acknowledged: false,
+            binding: "bound",
+            keyId: "key-fresh-4",
+            email: "alice@example.test",
+            signedInAt: "2026-12-27T03:00:00.000Z",
+          },
+          client: { source: "plugin", client: { clientId: "123.apps.googleusercontent.com" } },
+          scopes: ["https://www.googleapis.com/auth/bigquery"],
+        }),
+      };
+      fakeAuthContext.integration.connection.resolve = async () => {
+        throw new Error("transient resolve failure");
+      };
+      await (method.revoke as () => Promise<void>)();
+      fakeAuthContext.integration.connection.resolve = async () => fourthCredential;
+      // Stale persistence poll (isCurrent returning false) must not clear the fresh conn:<id> marker.
+      expect(await hasPersistedSignIn(fakeAuthContext, options, "/tmp/bigquery-revoke-state", "work", "key-fresh-4", () => false)).toBe(false);
+      await expect(auth.identity("work", new AbortController().signal)).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+
+      // Direct host refresh() must also refuse under conn:<id>, both when host.active() matches and when it returns undefined.
+      const refresh = method.refresh as (cred: typeof fourthCredential) => Promise<typeof fourthCredential>;
+      await expect(refresh(fourthCredential)).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+      const origActive = fakeAuthContext.integration.connection.active;
+      fakeAuthContext.integration.connection.active = async () => undefined as never;
+      await expect(refresh(fourthCredential)).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+      fakeAuthContext.integration.connection.active = origActive;
+
+      // A freshly completed sign-in keyId recorded as pending clears conn:<id> even after the polling window.
+      recordPendingSignInKey(authState(options, "/tmp/bigquery-revoke-state"), "work", "key-fresh-4");
+      expect(await auth.identity("work", new AbortController().signal)).toEqual({ email: "alice@example.test", verified: true });
     } finally {
       detach();
     }
