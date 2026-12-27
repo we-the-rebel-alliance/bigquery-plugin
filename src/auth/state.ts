@@ -63,6 +63,8 @@ export interface AuthState {
   readonly revokeGeneration: Map<string, number>
   /** Freshly completed (non-revoked) interactive sign-in key IDs awaiting host persistence confirmation. */
   readonly pendingSignInKeys: Map<string, Set<string>>
+  /** Monotonic per-alias generation bumped whenever a new interactive sign-in completes. */
+  readonly signInGeneration: Map<string, number>
 }
 
 const states = new WeakMap<object, AuthState>()
@@ -81,6 +83,7 @@ export function authState(options: object, stateDir: string = stateDirOf()): Aut
     revokedKeys: new Map(),
     revokeGeneration: new Map(),
     pendingSignInKeys: new Map(),
+    signInGeneration: new Map(),
   }
   states.set(options, state)
   return state
@@ -113,6 +116,13 @@ export function bumpRevokeGeneration(state: AuthState, alias: string): number {
   return next
 }
 
+/** Advance the per-alias sign-in generation when a new interactive sign-in completes. */
+export function bumpSignInGeneration(state: AuthState, alias: string): number {
+  const next = (state.signInGeneration.get(alias) ?? 0) + 1
+  state.signInGeneration.set(alias, next)
+  return next
+}
+
 /** Track a freshly completed sign-in `keyId` so a slow host persistence write past the poll window can still clear `conn:<id>`. */
 export function recordPendingSignInKey(state: AuthState, alias: string, keyId: string): void {
   const markers = state.revokedKeys.get(alias)
@@ -136,8 +146,8 @@ export function hasConnRevocationMarker(state: AuthState, alias: string): boolea
 }
 
 /** Record a revoked credential marker so every surface agrees until a fresh sign-in is persisted. */
-export function markKeyRevoked(state: AuthState, alias: string, marker: string): void {
-  bumpRevokeGeneration(state, alias)
+export function markKeyRevoked(state: AuthState, alias: string, marker: string, options?: { readonly bumpGeneration?: boolean }): void {
+  if (options?.bumpGeneration !== false) bumpRevokeGeneration(state, alias)
   let markers = state.revokedKeys.get(alias)
   if (!markers) {
     markers = new Set()
@@ -147,12 +157,18 @@ export function markKeyRevoked(state: AuthState, alias: string, marker: string):
 }
 
 /** Check whether the active credential for `alias` matches a locally revoked sign-in. */
-export function isCredentialRevoked(state: AuthState, alias: string, keyId: string | undefined, connectionId: string | undefined): boolean {
+export function isCredentialRevoked(
+  state: AuthState,
+  alias: string,
+  keyId: string | undefined,
+  connectionId: string | undefined,
+  options?: { readonly confirmOnPending?: boolean },
+): boolean {
   const markers = state.revokedKeys.get(alias)
   if (!markers) return false
   if (keyId !== undefined && markers.has(keyId)) return true
   if (connectionId !== undefined && markers.has(`conn:${connectionId}`)) {
-    if (keyId !== undefined && state.pendingSignInKeys.get(alias)?.has(keyId)) {
+    if (options?.confirmOnPending === true && keyId !== undefined && state.pendingSignInKeys.get(alias)?.has(keyId)) {
       confirmPersistedKeyId(state, alias, keyId)
       return false
     }

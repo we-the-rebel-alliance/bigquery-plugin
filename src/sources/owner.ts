@@ -4,13 +4,14 @@ import { BigQueryError } from "../domain/errors.js";
 import type { AuthPort } from "../ports.js";
 import { sourceError } from "./errors.js";
 
-const EMAIL_LABEL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;
+const EMAIL_LABEL = /^[^\s@/?#\\]+@[^\s@/?#\\]+\.[^\s@/?#\\]+$/u;
 const CONTROL_CHAR = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/u;
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u;
 
 /** Validate and normalise a provider-reported email address into a `mailto:` owner identity. */
 export function mailtoOwner(raw: string | undefined): EventsOwner | undefined {
   const email = raw?.trim().toLowerCase();
-  if (email === undefined || email === "" || email.length > 200 || CONTROL_CHAR.test(email) || !EMAIL_LABEL.test(email)) {
+  if (email === undefined || email === "" || email.length > 200 || CONTROL_CHAR.test(email) || LONE_SURROGATE.test(email) || !EMAIL_LABEL.test(email)) {
     return undefined;
   }
   const at = email.indexOf("@");

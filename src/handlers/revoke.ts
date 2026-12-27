@@ -46,7 +46,7 @@ export function planRevokeHandler(deps?: HandlerDeps): MethodHandler {
     description: "Preview revoking the local BigQuery sign-in state for one account alias.",
     input: EMPTY,
     output: PLAN_REVOKE_OUTPUT,
-    async run(_input: Readonly<Record<string, unknown>>, call: MethodCall) {
+    run: mapped(async (_input: Readonly<Record<string, unknown>>, call: MethodCall) => {
       const ownerId = deps === undefined ? undefined : await currentMailtoOwnerId(deps.ports.auth, call.account, call.signal);
       return {
         method: "revoke",
@@ -56,7 +56,7 @@ export function planRevokeHandler(deps?: HandlerDeps): MethodHandler {
         trust: TRUST,
         ...(ownerId === undefined ? {} : { ownerId }),
       };
-    },
+    }),
   };
 }
 

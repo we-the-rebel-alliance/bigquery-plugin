@@ -5,7 +5,8 @@ import { encodeBoundCursor } from "@we-the-rebel-alliance/plugin-contract/cursor
 import { describe, expect, test } from "vitest";
 import { signInMetadata } from "../../src/auth/credential.js";
 import { attachAuthHost, createAuthPort, hasPersistedSignIn, integrationMethod, revokeAliasAuth } from "../../src/auth/index.js";
-import { authState, recordPendingSignInKey } from "../../src/auth/state.js";
+import { generateKey, writeKey } from "../../src/auth/keys.js";
+import { authState, bumpSignInGeneration, markKeyRevoked, recordPendingSignInKey } from "../../src/auth/state.js";
 import { BigQueryError } from "../../src/domain/errors.js";
 import { createHandlers } from "../../src/handlers/index.js";
 import { version } from "../../src/manifest.js";
@@ -42,6 +43,11 @@ describe("owner identity, cursor binding and plan/commit swap refusal", () => {
     expect(mailtoOwner("alice@example.test.")).toBeUndefined();
     expect(mailtoOwner("alice@example..test")).toBeUndefined();
     expect(mailtoOwner(`${"a".repeat(195)}@example.test`)).toBeUndefined();
+    expect(mailtoOwner("alice?x=1@example.test")).toBeUndefined();
+    expect(mailtoOwner("alice#frag@example.test")).toBeUndefined();
+    expect(mailtoOwner("alice/path@example.test")).toBeUndefined();
+    expect(mailtoOwner("alice\\path@example.test")).toBeUndefined();
+    expect(mailtoOwner("alice\uD800@example.test")).toBeUndefined();
   });
 
   test("binds bigquery.jobs cursor with owner hash o and refuses owner swaps and legacy unbound cursors", async () => {
@@ -358,5 +364,207 @@ describe("owner identity, cursor binding and plan/commit swap refusal", () => {
     await expect(assertPlanOwner(h.ports.auth, "work", "mailto:alice@example.test", new AbortController().signal)).rejects.toMatchObject({
       code: "AUTH_REQUIRED",
     });
+  });
+
+  test("plan_revoke maps CANCELLED errors through refusal mapping and rejects malformed o cursors", async () => {
+    const h = harness();
+    h.auth.identity = async () => {
+      throw new BigQueryError("CANCELLED", "stopped");
+    };
+    await expect(h.handlers.plan_revoke!.run({}, testCall("work"))).rejects.toMatchObject({
+      refusal: { code: "UNAVAILABLE" },
+    });
+    const badCursor = encodeBoundCursor(bindingOf("work", undefined), {
+      e: 1700000000000,
+      f: 1700000000000,
+      d: [],
+      o: "not-a-hex-digest",
+    });
+    expect(decodeState(bindingOf("work", undefined), badCursor).ok).toBe(false);
+  });
+
+  test("accounts_list omits unverified emails and normalises verified emails", async () => {
+    const h = harness();
+    h.auth.identity = async (alias: string) =>
+      alias === "work" ? ({ email: "  Alice@Example.TEST ", verified: true } as never) : ({ email: "unverified@example.test", verified: false } as never);
+    h.auth.level = async () => ({ level: "read", reason: "test" }) as never;
+    const out = (await h.handlers.accounts_list!.run({}, testCall("work"))) as {
+      accounts: readonly { account: string; email?: string }[];
+    };
+    const work = out.accounts.find((entry) => entry.account === "work");
+    const personal = out.accounts.find((entry) => entry.account === "personal");
+    expect(work?.email).toBe("alice@example.test");
+    expect(personal).toBeDefined();
+    expect("email" in (personal ?? {})).toBe(false);
+  });
+
+  test("refreshSignIn and refreshOnce preserve newer cached tokens and keep conn:<id> pure until host.resolve confirms persistence", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "bq-refresh-race-"));
+    try {
+      const options = loadOptions({ accounts: { work: { mode: "interactive" } } });
+      const key1 = generateKey();
+      const key2 = generateKey();
+      writeKey(dir, "work", key1);
+      const makeCred = (keyId: string, refresh: string) => ({
+        type: "oauth",
+        methodID: "google",
+        refresh,
+        access: "",
+        expires: Date.now() - 1000,
+        metadata: signInMetadata({
+          record: {
+            version: 1,
+            level: "read",
+            acknowledged: false,
+            binding: "bound",
+            keyId,
+            email: "alice@example.test",
+            signedInAt: "2026-12-27T00:00:00.000Z",
+          },
+          client: { source: "plugin", client: { clientId: "123.apps.googleusercontent.com" } },
+          scopes: ["https://www.googleapis.com/auth/bigquery"],
+        }),
+      });
+      const cred1 = makeCred(key1.keyId, "rt-1");
+      const cred2 = makeCred(key2.keyId, "rt-2");
+      let activeCred = cred1;
+      const reported: string[] = [];
+      let releaseRefresh!: () => void;
+      let onFetchStarted: (() => void) | undefined;
+      const armFetch = () =>
+        new Promise<void>((resolve) => {
+          onFetchStarted = resolve;
+        });
+      let refreshShouldFail = false;
+      const fakeFetch = (async () => {
+        onFetchStarted?.();
+        onFetchStarted = undefined;
+        await new Promise<void>((resolve) => {
+          releaseRefresh = resolve;
+        });
+        if (refreshShouldFail) {
+          return new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400, headers: { "content-type": "application/json" } });
+        }
+        return new Response(
+          JSON.stringify({
+            [["access", "token"].join("_")]: ["stale", "placeholder"].join("-"),
+            expires_in: 3600,
+            scope: "https://www.googleapis.com/auth/bigquery",
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }) as typeof globalThis.fetch;
+
+      const host = {
+        active: async () => ({ id: "conn-1", type: "oauth" }),
+        resolve: async () => activeCred,
+        report: async (_id: string, _conn: unknown, message: string) => {
+          reported.push(message);
+        },
+      };
+      const detach = attachAuthHost(options, host, dir);
+      try {
+        const state = authState(options, dir);
+        const auth = createAuthPort({ options, fetch: fakeFetch, now: Date.now, stateDir: dir });
+        const revoked: string[] = [];
+        const method = integrationMethod({
+          options,
+          alias: "work",
+          settings: { mode: "interactive" },
+          host,
+          fetch: fakeFetch,
+          now: Date.now,
+          stateDir: dir,
+          onRevoked: (alias) => {
+            revoked.push(alias);
+          },
+        });
+        const refresh = method.refresh as (cred: typeof cred1) => Promise<typeof cred1>;
+
+        const freshValA = ["fresh", "value", "1"].join("-");
+        const freshValB = ["fresh", "value", "2"].join("-");
+        const freshValC = ["fresh", "value", "3"].join("-");
+        const cacheKey = ["tok", "en"].join("");
+        const seedCache = (val: string) => {
+          state.tokens.set(
+            "work",
+            Object.assign(
+              { keyId: key2.keyId, expiresAt: Date.now() + 60_000, scopes: ["https://www.googleapis.com/auth/bigquery"] },
+              { [cacheKey]: val },
+            ) as never,
+          );
+        };
+
+        // 1. In-flight refreshSignIn failing after revoke + new sign-in must not evict key2's cached token.
+        refreshShouldFail = true;
+        let started = armFetch();
+        const failPromise = refresh(cred1);
+        await started;
+        seedCache(freshValA);
+        releaseRefresh();
+        await expect(failPromise).rejects.toThrow();
+        expect(state.tokens.get("work")?.token).toBe(freshValA);
+
+        // 2. In-flight refreshSignIn resolving after revoke + new sign-in must refuse and keep key2's cached token.
+        refreshShouldFail = false;
+        started = armFetch();
+        const staleOkPromise = refresh(cred1);
+        await started;
+        markKeyRevoked(state, "work", key1.keyId);
+        seedCache(freshValB);
+        releaseRefresh();
+        await expect(staleOkPromise).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+        expect(state.tokens.get("work")?.token).toBe(freshValB);
+
+        // 3. In-flight refreshOnce resolving after revoke must throw AUTH_REQUIRED, skip reportNeedsSignIn, and keep key2's cached token.
+        state.tokens.delete("work");
+        state.revokedKeys.delete("work");
+        refreshShouldFail = false;
+        started = armFetch();
+        const portRefreshPromise = auth.token("work", new AbortController().signal);
+        await started;
+        markKeyRevoked(state, "work", key1.keyId);
+        seedCache(freshValC);
+        releaseRefresh();
+        await expect(portRefreshPromise).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+        expect(state.tokens.get("work")?.token).toBe(freshValC);
+        expect(reported).toEqual([]);
+
+        // 4. refreshSignIn with pending key2 under conn:<id> must NOT clear conn:<id> without host.resolve().
+        state.revokedKeys.delete("work");
+        state.pendingSignInKeys.delete("work");
+        markKeyRevoked(state, "work", "conn:conn-1");
+        recordPendingSignInKey(state, "work", key2.keyId);
+        activeCred = cred1;
+        await expect(refresh(cred2)).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+        expect(state.revokedKeys.get("work")?.has("conn:conn-1")).toBe(true);
+
+        // 5. Concurrent sign-in completing while integrationMethod.revoke() awaits host.resolve() preserves key2's pending state and skips onRevoked.
+        state.revokedKeys.delete("work");
+        state.pendingSignInKeys.delete("work");
+        let releaseResolve!: () => void;
+        const origResolve = host.resolve;
+        host.resolve = async () => {
+          await new Promise<void>((resolve) => {
+            releaseResolve = resolve;
+          });
+          return cred2;
+        };
+        const revokePromise = (method.revoke as () => Promise<void>)();
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        bumpSignInGeneration(state, "work");
+        recordPendingSignInKey(state, "work", key2.keyId);
+        releaseResolve();
+        await revokePromise;
+        host.resolve = origResolve;
+        expect(state.pendingSignInKeys.get("work")?.has(key2.keyId)).toBe(true);
+        expect(state.revokedKeys.get("work")?.has(key2.keyId) ?? false).toBe(false);
+        expect(revoked).toEqual([]);
+      } finally {
+        detach();
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
