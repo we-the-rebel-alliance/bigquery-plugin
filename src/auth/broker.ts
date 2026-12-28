@@ -6,7 +6,6 @@ import {
 } from "@we-the-rebel-alliance/plugin-contract/credentials";
 import { BigQueryError, sentence } from "../domain/errors.js";
 import { type Level, scopesFor } from "../domain/levels.js";
-import { idTokenIdentity } from "./id-token.js";
 
 /**
  * Host-neutral connector-token broker client for `mode: "broker"` BigQuery accounts.
@@ -29,14 +28,18 @@ const BROKER_RATE_LIMIT_PATTERNS = [
   /\bhourly host token ceiling\s+(?:reached|exceeded)\b/iu,
 ] as const;
 
-const BROKER_NOT_CONFIGURED_PATTERNS = [
+const BROKER_NOT_CONFIGURED_404_PATTERNS = [
   /\b(?:answered|status|http)\s*404\b/iu,
-  /\bnot\s+configured\b/iu,
-  /\bnot\s+set\s+up\b/iu,
   /\bno\s+connector\s+(?:is\s+)?configured\b/iu,
   /\bconnector\s+not\s+found\b/iu,
   /\bunknown\s+connector\b/iu,
   /\bmissing\s+connector\b/iu,
+] as const;
+
+const BROKER_NOT_CONFIGURED_PATTERNS = [
+  ...BROKER_NOT_CONFIGURED_404_PATTERNS,
+  /\bnot\s+configured\b/iu,
+  /\bnot\s+set\s+up\b/iu,
 ] as const;
 
 const BROKER_MISLEADING_RATE_LIMIT_RE = /\bcould not be reached\b|\bsign in again\b/iu;
@@ -80,6 +83,9 @@ export function isBrokerRateLimited(code: string, what: string): boolean {
 
 /** True when a connector-token broker failure indicates the administrator has not configured BigQuery yet. */
 export function isBrokerNotConfigured(code: string, what: string): boolean {
+  if (code === "PERMISSION_DENIED") {
+    return BROKER_NOT_CONFIGURED_404_PATTERNS.some((pattern) => pattern.test(what));
+  }
   if (code !== "NEEDS_SIGN_IN" && code !== "UNAVAILABLE") return false;
   return BROKER_NOT_CONFIGURED_PATTERNS.some((pattern) => pattern.test(what));
 }
@@ -132,19 +138,11 @@ interface BrokerResolveOptions {
   readonly forceRefresh?: boolean;
 }
 
-function emailFromBrokerValue(value: Record<string, unknown>, nowMs: number): string | undefined {
+function emailFromBrokerValue(value: Record<string, unknown>): string | undefined {
   if (typeof value["email"] === "string" && value["email"].trim() !== "") {
     return value["email"].trim();
   }
-  const rawIdToken =
-    typeof value["id_token"] === "string"
-      ? value["id_token"]
-      : typeof value["idToken"] === "string"
-        ? value["idToken"]
-        : undefined;
-  if (rawIdToken === undefined || rawIdToken.trim() === "") return undefined;
-  const parsed = idTokenIdentity(rawIdToken, { clientId: "", now: nowMs });
-  return parsed?.email;
+  return undefined;
 }
 
 /** Resolve one short-lived BigQuery credential from `plugin-contract`'s `connectorToken("bigquery", ...)`. */
@@ -206,8 +204,8 @@ export async function resolveBrokerCredential(
   const nowMs = now();
   const expiresAtMs = normalizeExpiryMs(result.value.expiresAt, result.value.expiresIn, nowMs);
   const scopesReported = result.value.grantedScopes !== undefined;
-  const grantedScopes = scopesReported ? [...result.value.grantedScopes!] : [...requestedScopes];
-  const email = emailFromBrokerValue(result.value as unknown as Record<string, unknown>, nowMs);
+  const grantedScopes = scopesReported ? [...result.value.grantedScopes!] : [];
+  const email = emailFromBrokerValue(result.value as unknown as Record<string, unknown>);
 
   return {
     accessToken: result.value.accessToken,

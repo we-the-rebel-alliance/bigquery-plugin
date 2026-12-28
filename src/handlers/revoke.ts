@@ -47,7 +47,8 @@ export function planRevokeHandler(deps?: HandlerDeps): MethodHandler {
     input: EMPTY,
     output: PLAN_REVOKE_OUTPUT,
     run: mapped(async (_input: Readonly<Record<string, unknown>>, call: MethodCall) => {
-      const ownerId = deps === undefined ? undefined : await currentMailtoOwnerId(deps.ports.auth, call.account, call.signal);
+      const authCallOptions = call.sessionID !== "" ? { sessionID: call.sessionID } : undefined;
+      const ownerId = deps === undefined ? undefined : await currentMailtoOwnerId(deps.ports.auth, call.account, call.signal, authCallOptions);
       return {
         method: "revoke",
         output: { account: call.account, revoked: true },

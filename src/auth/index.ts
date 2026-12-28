@@ -122,7 +122,7 @@ class BigQueryAuth implements AuthPort {
         mode: "broker",
         configured,
         writeAvailable: WRITE_LEVEL_AVAILABLE,
-        refreshedScopes: cred.grantedScopes,
+        refreshedScopes: cred.scopesReported ? cred.grantedScopes : [],
       });
     }
     const { connection, credential } = await this.active(alias, signal);

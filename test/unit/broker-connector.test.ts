@@ -11,6 +11,7 @@ import {
 import { signInForm } from "../../src/auth/form.js";
 import { createAuthPort, integrationMethod } from "../../src/auth/index.js";
 import { createHandlers } from "../../src/handlers/index.js";
+import { createStatus } from "../../src/handlers/status.js";
 import { manifest, version } from "../../src/manifest.js";
 import { accountsOf, effectiveAccountMode, loadOptions } from "../../src/options.js";
 import { createHttp } from "../../src/provider/http.js";
@@ -387,17 +388,19 @@ describe("connector-token broker lifecycle and dynamic account policy", () => {
     }
 
     // Seed stored dynamic accounts with forbidden fields; sync must NOT load them, MUST report them, and MUST NOT delete them.
-    // First test the combination including fields rejected by plugin-contract beta.8's schema.
+    // First test the combination including fields rejected by plugin-contract v0.8.1's schema.
     const storedInvalidSchema = [
       { alias: "badenv", addedAt: "2026-12-28T00:00:00.000Z", profile: { mode: "token", tokenEnv: "BQ_SECRET" } },
       { alias: "badoauth", addedAt: "2026-12-28T00:00:00.000Z", profile: { oauthClient: { clientId: "123.apps.googleusercontent.com" } } },
       { alias: "badbroker", addedAt: "2026-12-28T00:00:00.000Z", profile: { broker: { endpoint: "https://example.invalid/broker" } } },
       { alias: "badurl", addedAt: "2026-12-28T00:00:00.000Z", profile: { clientId: "https://example.invalid/client.json" } },
+      { alias: "badipv6", addedAt: "2026-12-28T00:00:00.000Z", profile: { scopes: ["::1"] } },
+      { alias: "badcolon", addedAt: "2026-12-28T00:00:00.000Z", profile: { scopes: ["127.0.0.1:"] } },
     ];
     storage.map.set("accounts.dynamic.v1", storedInvalidSchema);
 
     const syncedSchema = await controller.sync();
-    for (const badAlias of ["badenv", "badoauth", "badbroker", "badurl"]) {
+    for (const badAlias of ["badenv", "badoauth", "badbroker", "badurl", "badipv6", "badcolon"]) {
       expect(dynamicOptions.accounts?.[badAlias]).toBeUndefined();
       expect(controller.profiles().some((entry) => entry.alias === badAlias)).toBe(false);
       expect(fake.integrations.has(`bigquery-${badAlias}`)).toBe(false);
@@ -406,7 +409,7 @@ describe("connector-token broker lifecycle and dynamic account policy", () => {
     expect(problems.length).toBeGreaterThanOrEqual(2);
     expect(storage.map.get("accounts.dynamic.v1")).toEqual(storedInvalidSchema);
 
-    // Next test entries permitted by plugin-contract beta.8's schema; our closed allow-list must still refuse to load them.
+    // Next test entries permitted by plugin-contract v0.8.1's schema; our closed allow-list must still refuse to load them.
     const storedPolicyBlocked = [
       { alias: "badenv", addedAt: "2026-12-28T00:00:00.000Z", profile: { mode: "token", tokenEnv: "BQ_SECRET" } },
       { alias: "badoauth", addedAt: "2026-12-28T00:00:00.000Z", profile: { oauthClient: { clientId: "123.apps.googleusercontent.com" } } },
@@ -424,6 +427,52 @@ describe("connector-token broker lifecycle and dynamic account policy", () => {
     expect(storage.map.get("accounts.dynamic.v1")).toEqual(storedPolicyBlocked);
 
     await controller.dispose();
+  });
+
+  test("write-level broker fails closed to read when grantedScopes is omitted", async () => {
+    const nowMs = Date.parse("2026-12-28T12:00:00.000Z");
+    const broker = await startStandInBroker(() => ({
+      state: "ready",
+      token: tok("write-unreported"),
+      expiresAt: Math.floor((nowMs + 120_000) / 1000),
+    }));
+    cleanupEnv.push(() => broker.close());
+
+    const env: NodeJS.ProcessEnv = { OPENCODE_CONNECTOR_TOKEN_URL: broker.url };
+    const options = loadOptions({
+      accounts: { writer: { mode: "broker", level: "write", billingProject: "alpha-analytics" } },
+    });
+    const auth = createAuthPort({ options, fetch: globalThis.fetch, env, now: () => nowMs });
+    const decision = await auth.level("writer", new AbortController().signal, { sessionID: "ses_unreported" });
+    expect(decision.level).toBe("read");
+    if (decision.level === "read") expect(decision.refusal).toBe("WRITE_LEVEL_UNVERIFIED");
+  });
+
+  test("bridge symbol 404 reports quiet unconfigured BigQuery status", async () => {
+    const store = globalThis as unknown as Record<symbol, unknown>;
+    const key = Symbol.for("opencode.plugin.connectorToken");
+    const previous = store[key];
+    store[key] = async () => ({ ok: false, status: 404, message: "no connector configured for bigquery" });
+    cleanupEnv.push(() => {
+      if (previous === undefined) delete store[key];
+      else store[key] = previous;
+    });
+
+    const options = loadOptions({
+      accounts: { work: { mode: "broker", billingProject: "alpha-analytics" } },
+    });
+    const auth = createAuthPort({ options, fetch: globalThis.fetch, env: {} });
+    const handler = createStatus({
+      manifest,
+      ports: { auth, bigquery: {} as never, ledger: {} as never } as never,
+      options,
+      version: "0.0.8",
+      hostVersion: "2.6.7",
+      accountProblems: [],
+    });
+    const answer = (await handler.run({}, { account: "work", sessionID: "ses_bridge404", signal: new AbortController().signal, progress: async () => undefined, bus: { emit: async () => ({ ok: true }) }, unguardedAgents: async () => [] } as never)) as { accounts: Array<{ state: string; reason?: string }> };
+    expect(answer.accounts[0]?.state).toBe("needs_sign_in");
+    expect(answer.accounts[0]?.reason).toBe("Your administrator has not set up BigQuery yet");
   });
 
   test("write-level broker requests insertdata scope and owner falls back when broker omits email", async () => {

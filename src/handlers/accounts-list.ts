@@ -2,7 +2,7 @@ import { accountsOf } from "@we-the-rebel-alliance/plugin-contract/accounts";
 import { TRUST } from "@we-the-rebel-alliance/plugin-contract/events";
 import type { MethodCall, MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register";
 import { BigQueryError } from "../domain/errors.js";
-import { effectiveAccountMode } from "../options.js";
+import { accountsOf as configuredAccountsOf, effectiveAccountMode } from "../options.js";
 import { ownValue } from "../own.js";
 import { mailtoOwner } from "../sources/owner.js";
 import type { HandlerDeps } from "./context.js";
@@ -45,8 +45,9 @@ export function accountsListHandler(deps: HandlerDeps): MethodHandler {
       })();
       const authCallOptions = call.sessionID !== "" ? { sessionID: call.sessionID } : undefined;
       const accounts: Array<Record<string, unknown>> = [];
+      const configuredAccounts = configuredAccountsOf(deps.options);
       for (const profile of profiles) {
-        const settings = ownValue(deps.options.accounts, profile.alias);
+        const settings = ownValue(configuredAccounts, profile.alias);
         const mode = settings === undefined ? "interactive" : effectiveAccountMode(deps.options, profile.alias, settings);
         if (mode === "token") {
           const value = settings?.tokenEnv !== undefined ? process.env[settings.tokenEnv] : undefined;

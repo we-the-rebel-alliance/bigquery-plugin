@@ -11,7 +11,7 @@ import { authState } from "./auth/state.js";
 import { BigQueryError } from "./domain/errors.js";
 import { createHandlers } from "./handlers/index.js";
 import { manifest, packageFile, version } from "./manifest.js";
-import { effectiveAccountMode, loadOptions } from "./options.js";
+import { accountsOf, effectiveAccountMode, loadOptions } from "./options.js";
 import { ownValue } from "./own.js";
 import { createProvider } from "./provider/index.js";
 import { readSkills, registerSkills } from "./skills.js";
@@ -100,8 +100,9 @@ export default Plugin.define({
       const fetchAccountStatuses = async (): Promise<readonly { readonly state: "ready" | "needs_sign_in" | "error" }[]> => {
         const statuses: { state: "ready" | "needs_sign_in" | "error" }[] = [];
         const controller = new AbortController();
+        const configuredAccounts = accountsOf(options);
         for (const profile of accounts.profiles()) {
-          const settings = ownValue(options.accounts, profile.alias);
+          const settings = ownValue(configuredAccounts, profile.alias) ?? undefined;
           const mode = settings === undefined ? "interactive" : effectiveAccountMode(options, profile.alias, settings);
           if (mode === "token") {
             const value = settings?.tokenEnv !== undefined ? process.env[settings.tokenEnv] : undefined;

@@ -5,7 +5,7 @@ import { type AccountStatus, accountStatuses, accountsOf, createAccountTelemetry
 import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register";
 import { BROKER_NOT_CONFIGURED_MESSAGE, isBrokerNotConfiguredError } from "../auth/broker.js";
 import { BigQueryError } from "../domain/errors.js";
-import { effectiveAccountMode } from "../options.js";
+import { accountsOf as configuredAccountsOf, effectiveAccountMode } from "../options.js";
 import { ownValue } from "../own.js";
 import { mailtoOwner } from "../sources/owner.js";
 import type { HandlerContext, HandlerDeps } from "./context.js";
@@ -13,7 +13,7 @@ import { EMPTY } from "./schemas.js";
 
 /** What one alias's state is, as status reports it. */
 async function signalOf(context: HandlerContext, alias: string): Promise<{ state: AccountStatus["state"]; owner?: AccountStatus["owner"]; reason?: string }> {
-  const settings = ownValue(context.options.accounts, alias);
+  const settings = ownValue(configuredAccountsOf(context.options), alias);
   const mode = settings === undefined ? "interactive" : effectiveAccountMode(context.options, alias, settings);
   const authCallOptions = context.sessionID !== "" ? { sessionID: context.sessionID } : undefined;
   if (mode === "token") {

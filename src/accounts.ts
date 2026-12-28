@@ -20,34 +20,22 @@ import { manifest } from "./manifest.js";
 import { type AccountOptions, markExplicitAccountMode, type Options } from "./options.js";
 import { ownValue } from "./own.js";
 
-/** Closed allow-list matching `plugin-contract`'s `DYNAMIC_ACCOUNT_PROFILE_FIELDS`. */
+/** Closed allow-list matching `capabilities.accounts.dynamicProfile` in `package.json`. */
 export const DYNAMIC_ACCOUNT_PROFILE_FIELDS = [
   "access",
   "mode",
-  "method",
-  "auth",
-  "environment",
-  "region",
-  "accountId",
-  "clientId",
-  "attribution",
-  "features",
   "scopes",
-  "oauth",
 ] as const;
 
 const ALLOWED_DYNAMIC_FIELDS: ReadonlySet<string> = new Set(DYNAMIC_ACCOUNT_PROFILE_FIELDS);
-const ALLOWED_DYNAMIC_OAUTH_FIELDS: ReadonlySet<string> = new Set(["clientId"]);
 const ALLOWED_DYNAMIC_MODES: ReadonlySet<string> = new Set(["interactive", "broker"]);
-const DYNAMIC_ENUM_FIELDS: ReadonlySet<string> = new Set(["access", "mode", "method", "auth", "environment", "region"]);
-const DYNAMIC_IDENTIFIER_FIELDS: ReadonlySet<string> = new Set(["accountId", "clientId"]);
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
-const BARE_HOST_PORT_RE = /^\[[^\]]+\](?::\d+)?$|^[a-z0-9.-]+:\d+$/i;
+const BARE_HOST_PORT_RE = /^\[[^\]]+\](?::\d*)?$|^[a-z0-9._-]+:\d*$/i;
 const ENV_TEMPLATE_RE = /\{env:|\$\{/i;
-const IDENTIFIER_BAD_RE = /[/\\?#@\s]/;
-const SCOPE_BAD_RE = /[/\\?#@\s]|^[a-z][a-z0-9+.-]*:\/\//i;
+const GOOGLE_SCOPE_URL_RE = /^https:\/\/www\.googleapis\.com\/auth\/[\w.-]+$/;
+const SCOPE_BAD_RE = /[/\\?#@\s:]/;
 const MAX_IDENTIFIER_LEN = 256;
 const MAX_SCOPE_LEN = 256;
 const MAX_LIST_ITEMS = 64;
@@ -58,25 +46,14 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
   return proto === Object.prototype || proto === null;
 }
 
-function identifierProblem(value: unknown, where: string): string | undefined {
-  if (typeof value !== "string") return `${where}: must be a string identifier`;
+function enumValueProblem(value: unknown, where: string): string | undefined {
+  if (typeof value !== "string") return `${where}: must be a string`;
   if (value.trim().length === 0) return `${where}: must not be empty`;
   if (value.length > MAX_IDENTIFIER_LEN) return `${where}: must be at most ${MAX_IDENTIFIER_LEN} characters`;
   if (CONTROL_CHARS.test(value)) return `${where}: must not contain control characters`;
   if (ENV_TEMPLATE_RE.test(value)) return `${where}: must not reference an environment variable`;
-  if (URL_SCHEME_RE.test(value) || BARE_HOST_PORT_RE.test(value) || value.includes("://") || IDENTIFIER_BAD_RE.test(value)) {
-    return `${where}: must be a plain identifier, not a URL, host, path or address`;
-  }
-  return undefined;
-}
-
-function enumValueProblem(value: unknown, where: string): string | undefined {
-  if (typeof value !== "string") return `${where}: must be a string`;
-  if (value.trim().length === 0) return `${where}: must not be empty`;
-  if (CONTROL_CHARS.test(value)) return `${where}: must not contain control characters`;
-  if (ENV_TEMPLATE_RE.test(value)) return `${where}: must not reference an environment variable`;
-  if (value.includes("://") || value.includes("/") || value.includes("\\")) {
-    return `${where}: must be a fixed option name, not a URL or path`;
+  if (URL_SCHEME_RE.test(value) || BARE_HOST_PORT_RE.test(value) || value.includes("://") || /[/\\?#@\s:]/.test(value)) {
+    return `${where}: must be a fixed option name, not a URL, host, path or address`;
   }
   return undefined;
 }
@@ -87,89 +64,48 @@ function scopeValueProblem(value: unknown, where: string): string | undefined {
   if (value.length > MAX_SCOPE_LEN) return `${where}: must be at most ${MAX_SCOPE_LEN} characters`;
   if (CONTROL_CHARS.test(value)) return `${where}: must not contain control characters`;
   if (ENV_TEMPLATE_RE.test(value)) return `${where}: must not reference an environment variable`;
-  if (SCOPE_BAD_RE.test(value)) return `${where}: must be a plain scope name, not a URL or path`;
+  if (GOOGLE_SCOPE_URL_RE.test(value)) return undefined;
+  if (URL_SCHEME_RE.test(value) || BARE_HOST_PORT_RE.test(value) || SCOPE_BAD_RE.test(value)) {
+    return `${where}: must be a valid Google scope name, not a URL, host, path or address`;
+  }
   return undefined;
 }
 
 function dynamicProfileIssue(raw: Record<string, unknown>, baseAccount: AccountOptions | undefined): string | undefined {
   for (const key of Object.keys(raw)) {
     if (!ALLOWED_DYNAMIC_FIELDS.has(key)) {
-      return `at "${key}": is not allowed on a dynamically added account`;
+      return `at ${key}: is not allowed on a dynamically added account`;
     }
     const value = raw[key];
     if (value === undefined) continue;
     if (key === "mode") {
       const enumIssue = enumValueProblem(value, "mode");
-      if (enumIssue !== undefined) return `at "${enumIssue}"`;
+      if (enumIssue !== undefined) return `at ${enumIssue}`;
       if (!ALLOWED_DYNAMIC_MODES.has(value as string)) {
-        return 'at "mode": must be "interactive" or "broker" on a dynamically added account';
+        return 'at mode: must be "interactive" or "broker" on a dynamically added account';
       }
       continue;
     }
     if (key === "access") {
       const enumIssue = enumValueProblem(value, "access");
-      if (enumIssue !== undefined) return `at "${enumIssue}"`;
+      if (enumIssue !== undefined) return `at ${enumIssue}`;
       if (value !== "read" && value !== "write") {
-        return 'at "access": must be "read" or "write"';
+        return 'at access: must be "read" or "write"';
       }
       if (value === "write" && baseAccount?.level !== "write") {
-        return 'at "access": "write" exceeds the rights of the first account';
-      }
-      continue;
-    }
-    if (key === "oauth") {
-      if (!isPlainObject(value)) return 'at "oauth": must be a plain object';
-      for (const oauthKey of Object.keys(value)) {
-        if (!ALLOWED_DYNAMIC_OAUTH_FIELDS.has(oauthKey)) {
-          return `at "oauth.${oauthKey}": is not allowed on a dynamically added account`;
-        }
-        const oauthValue = value[oauthKey];
-        if (oauthValue !== undefined) {
-          const issue = identifierProblem(oauthValue, `oauth.${oauthKey}`);
-          if (issue !== undefined) return `at "${issue}"`;
-        }
-      }
-      continue;
-    }
-    if (key === "attribution") {
-      if (typeof value !== "boolean") return 'at "attribution": must be a boolean';
-      continue;
-    }
-    if (DYNAMIC_IDENTIFIER_FIELDS.has(key)) {
-      const issue = identifierProblem(value, key);
-      if (issue !== undefined) return `at "${issue}"`;
-      continue;
-    }
-    if (DYNAMIC_ENUM_FIELDS.has(key)) {
-      const issue = enumValueProblem(value, key);
-      if (issue !== undefined) return `at "${issue}"`;
-      continue;
-    }
-    if (key === "features") {
-      if (Array.isArray(value)) {
-        if (value.length > MAX_LIST_ITEMS) return `at "features": must contain at most ${MAX_LIST_ITEMS} items`;
-        for (let i = 0; i < value.length; i += 1) {
-          const issue = identifierProblem(value[i], `features[${i}]`);
-          if (issue !== undefined) return `at "${issue}"`;
-        }
-      } else if (isPlainObject(value)) {
-        for (const [featureKey, featureVal] of Object.entries(value)) {
-          if (typeof featureVal !== "boolean") return `at "features.${featureKey}": must be a boolean`;
-        }
-      } else {
-        return 'at "features": must be an array of feature names or a map of booleans';
+        return 'at access: "write" exceeds the rights of the first account';
       }
       continue;
     }
     if (key === "scopes") {
-      if (!Array.isArray(value)) return 'at "scopes": must be an array of scope names';
-      if (value.length > MAX_LIST_ITEMS) return `at "scopes": must contain at most ${MAX_LIST_ITEMS} items`;
-      const allowedScopes = baseAccount !== undefined ? new Set(baseAccount.scopes ?? []) : undefined;
+      if (!Array.isArray(value)) return "at scopes: must be an array of scope names";
+      if (value.length > MAX_LIST_ITEMS) return `at scopes: must contain at most ${MAX_LIST_ITEMS} items`;
+      const allowedScopes = new Set(baseAccount?.scopes ?? []);
       for (let i = 0; i < value.length; i += 1) {
         const issue = scopeValueProblem(value[i], `scopes[${i}]`);
-        if (issue !== undefined) return `at "${issue}"`;
-        if (allowedScopes !== undefined && !allowedScopes.has(value[i] as string)) {
-          return `at "scopes": "${value[i] as string}" exceeds the scopes allowed on the first account`;
+        if (issue !== undefined) return `at ${issue}`;
+        if (!allowedScopes.has(value[i] as string)) {
+          return `at scopes: "${value[i] as string}" exceeds the scopes allowed on the first account`;
         }
       }
     }
@@ -266,19 +202,19 @@ function parseDynamicProfile(
   const explicitMode = Object.hasOwn(source, "mode") && source["mode"] !== undefined;
   const mode = source["mode"] === "broker" ? "broker" : "interactive";
   const requestedAccess = source["access"];
-  const level =
-    requestedAccess === "read"
-      ? "read"
-      : requestedAccess === "write" && baseAccount?.level === "write"
-        ? "write"
-        : (baseAccount?.level ?? "read");
+  // Omitting `access` on a dynamic profile always defaults to "read" to match `dynamicProfile.properties.access.default`.
+  const level = requestedAccess === "write" && baseAccount?.level === "write" ? "write" : "read";
+  const requestedScopes = Object.hasOwn(source, "scopes") && Array.isArray(source["scopes"])
+    ? (source["scopes"] as string[])
+    : undefined;
+  const effectiveScopes = requestedScopes !== undefined ? [...requestedScopes] : baseAccount?.scopes !== undefined ? [...baseAccount.scopes] : undefined;
   return markExplicitAccountMode(
     {
       mode,
       level,
       ...(baseAccount?.datasets !== undefined ? { datasets: baseAccount.datasets } : {}),
       ...(baseAccount?.inline !== undefined ? { inline: baseAccount.inline } : {}),
-      ...(baseAccount?.scopes !== undefined ? { scopes: [...baseAccount.scopes] } : {}),
+      ...(effectiveScopes !== undefined ? { scopes: effectiveScopes } : {}),
     },
     explicitMode,
   );

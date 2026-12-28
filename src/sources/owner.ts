@@ -28,16 +28,26 @@ export function fallbackOwner(account: string): EventsOwner {
 }
 
 /** Resolve the current account owner from `auth.identity`, falling back to `bigquery:account:<alias>`. */
-export async function resolveOwner(auth: Pick<AuthPort, "identity">, account: string, signal: AbortSignal): Promise<EventsOwner> {
-  const identity = await auth.identity(account, signal);
+export async function resolveOwner(
+  auth: Pick<AuthPort, "identity">,
+  account: string,
+  signal: AbortSignal,
+  options?: { readonly sessionID?: string },
+): Promise<EventsOwner> {
+  const identity = await auth.identity(account, signal, options);
   if (identity.verified === false) return fallbackOwner(account);
   return mailtoOwner(identity.email) ?? fallbackOwner(account);
 }
 
 /** Resolve only a verified `mailto:` owner id for binding plans; returns `undefined` when unavailable. */
-export async function currentMailtoOwnerId(auth: Pick<AuthPort, "identity">, account: string, signal: AbortSignal): Promise<string | undefined> {
+export async function currentMailtoOwnerId(
+  auth: Pick<AuthPort, "identity">,
+  account: string,
+  signal: AbortSignal,
+  options?: { readonly sessionID?: string },
+): Promise<string | undefined> {
   try {
-    const identity = await auth.identity(account, signal);
+    const identity = await auth.identity(account, signal, options);
     if (identity.verified === false) return undefined;
     return mailtoOwner(identity.email)?.id;
   } catch (error) {

@@ -17,6 +17,7 @@
  * with `trust: "untrusted"` and never into the error's own text, which is built from codes and validated identifiers
  * only (design §5.6).
  */
+import { AsyncLocalStorage } from "node:async_hooks"
 import { stripTraceHeaders } from "@we-the-rebel-alliance/plugin-contract/telemetry"
 import { BigQueryError, type ErrorCode } from "../domain/errors.js"
 import type { AuthPort } from "../ports.js"
@@ -218,6 +219,13 @@ export interface Http {
   segment(value: string): string
 }
 
+const requestSessionStore = new AsyncLocalStorage<string>()
+
+/** Run a handler or source call with its `sessionID` bound so nested provider HTTP calls carry it to auth/broker caches. */
+export function withRequestSession<T>(sessionID: string, fn: () => T): T {
+  return sessionID === "" ? fn() : requestSessionStore.run(sessionID, fn)
+}
+
 export function createHttp(deps: HttpDeps): Http {
   const retry: RetryPolicy = { ...RETRY, ...deps.retry }
   const sleep = deps.sleep ?? delay
@@ -241,8 +249,9 @@ export function createHttp(deps: HttpDeps): Http {
       let tokenRetry = false
       let attempt = 1
       for (;;) {
+        const sessionID = request.sessionID !== undefined && request.sessionID !== "" ? request.sessionID : requestSessionStore.getStore()
         const token = await deps.auth.token(request.account, request.signal, {
-          ...(request.sessionID === undefined || request.sessionID === "" ? {} : { sessionID: request.sessionID }),
+          ...(sessionID === undefined || sessionID === "" ? {} : { sessionID }),
           ...(tokenRetry ? { forceRefresh: true } : {}),
         })
         const deadline = withDeadline(request.signal, request.deadlineMs ?? DEADLINE_MS)
@@ -267,8 +276,8 @@ export function createHttp(deps: HttpDeps): Http {
           })
           sent.catch(() => undefined)
           response = await Promise.race([sent, aborted(deadline.signal)])
-          // A 401 is not Google's answer to the call: never parse it, and give it one fresh token.
-          if (response.status === 401 && !tokenRetry) {
+          // A 401 is not Google's answer to the call: never parse it, and give it one fresh token for idempotent calls.
+          if (response.status === 401 && !tokenRetry && request.idempotent) {
             tokenRetry = true
             await discard(response)
             continue

@@ -34,8 +34,8 @@
     "ownerSwap": {
       "method": "events_list",
       "account": "work",
-      "previousOwner": "mailto:<redacted:email>",
-      "nextOwner": "mailto:<redacted:email>",
+      "previousOwner": "mailto:prev@example.test",
+      "nextOwner": "mailto:next@example.test",
       "code": "CURSOR_INVALID"
     }
   },
