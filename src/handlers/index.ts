@@ -1,6 +1,7 @@
 // The one handler table: every method the manifest declares, with its description, its input and answer schemas and its
 // work. `register` wires the agent tool, Code Mode and the RPC door from this table; nothing here touches a door.
 import type { HandlerTable, MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register";
+import { withRequestSession } from "../provider/http.js";
 import { mapped } from "../refusals.js";
 import { accountsAddHandler, accountsRemoveHandler } from "./accounts-dynamic.js";
 import { accountsListHandler } from "./accounts-list.js";
@@ -82,7 +83,7 @@ export function createHandlers(deps: HandlerDeps): HandlerTable {
     },
   };
 
-  return {
+  const raw: HandlerTable = {
     status: createStatus(deps),
     accounts_list: accountsListHandler(deps),
     accounts_add: accountsAddHandler(deps.addAccount),
@@ -94,6 +95,15 @@ export function createHandlers(deps: HandlerDeps): HandlerTable {
     plan_revoke: planRevokeHandler(deps),
     revoke: revokeHandler(deps),
   };
+  return Object.fromEntries(
+    Object.entries(raw).map(([name, handler]) => [
+      name,
+      {
+        ...handler,
+        run: (input, call) => withRequestSession(call.sessionID, () => handler.run(input, call)),
+      },
+    ]),
+  );
 }
 
 export type { HandlerTable };

@@ -9,7 +9,7 @@ Accounts are held by the **integration** mechanism: the plugin holds the credent
 
 | Field | Type | Required |
 |---|---|---|
-| `mode` | `interactive` \| `token` | no |
+| `mode` | `interactive` \| `token` \| `broker` | no |
 | `level` | `read` \| `write` | no |
 | `billingProject` | string | no |
 | `location` | string | no |

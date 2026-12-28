@@ -47,7 +47,8 @@ export function planRevokeHandler(deps?: HandlerDeps): MethodHandler {
     input: EMPTY,
     output: PLAN_REVOKE_OUTPUT,
     run: mapped(async (_input: Readonly<Record<string, unknown>>, call: MethodCall) => {
-      const ownerId = deps === undefined ? undefined : await currentMailtoOwnerId(deps.ports.auth, call.account, call.signal);
+      const authCallOptions = call.sessionID !== "" ? { sessionID: call.sessionID } : undefined;
+      const ownerId = deps === undefined ? undefined : await currentMailtoOwnerId(deps.ports.auth, call.account, call.signal, authCallOptions);
       return {
         method: "revoke",
         output: { account: call.account, revoked: true },
@@ -79,7 +80,8 @@ export function revokeHandler(deps: HandlerDeps): MethodHandler {
           throw new RegisterError(refusal("PLAN_INVALID", "The stored plan carries an invalid owner binding.", "Plan the revoke again, then commit the new planId."));
         }
       }
-      await assertPlanOwner(deps.ports.auth, call.account, rawOwnerId, call.signal);
+      const authCallOptions = call.sessionID !== "" ? { sessionID: call.sessionID } : undefined;
+      await assertPlanOwner(deps.ports.auth, call.account, rawOwnerId, call.signal, authCallOptions);
       await deps.revokeAccount?.(call.account, call.signal);
       return { output: { account: call.account, revoked: true }, trust: TRUST };
     }),

@@ -24,7 +24,7 @@ import { dropExpansionCaches, type PreparedRead, prepareRead, type ReadRun, read
 import { sessionHash } from "../guards/session.js";
 import { markUncertain, pendingWarning, provenNotDispatched, releaseReservation, settleFinishedJob, unsettledWarning } from "../guards/settle.js";
 import type { HandlerContext } from "../handlers/context.js";
-import { accountsOf } from "../options.js";
+import { accountsOf, effectiveAccountMode } from "../options.js";
 import { ownValue } from "../own.js";
 import type { JobStatus, RunRequest } from "../ports.js";
 import { assertPlanOwner } from "../sources/owner.js";
@@ -68,17 +68,19 @@ export async function commitChange(category: Category, plan: PlannedChange, cont
       "Plan again, so the person sees the new cap after the ceiling was lowered.",
     );
   }
-  // Interactive identity is read locally without HTTP calls, so check owner swap before any OAuth refresh or level leak.
+  // Interactive and broker identity avoid Google's tokeninfo endpoint, so check owner swap before level checks.
   // In token mode, refuse read-level accounts before calling Google's tokeninfo endpoint.
   const accountConfig = ownValue(accountsOf(context.options), context.account);
-  if (accountConfig?.mode !== "token") {
-    await assertPlanOwner(context.ports.auth, context.account, plan.ownerId, context.signal);
-    const level = await context.ports.auth.level(context.account, context.signal);
+  const mode = accountConfig === undefined ? "interactive" : effectiveAccountMode(context.options, context.account, accountConfig);
+  const authCallOptions = context.sessionID !== "" ? { sessionID: context.sessionID } : undefined;
+  if (mode !== "token") {
+    await assertPlanOwner(context.ports.auth, context.account, plan.ownerId, context.signal, authCallOptions);
+    const level = await context.ports.auth.level(context.account, context.signal, authCallOptions);
     requireWrite(level, context.account);
   } else {
-    const level = await context.ports.auth.level(context.account, context.signal);
+    const level = await context.ports.auth.level(context.account, context.signal, authCallOptions);
     requireWrite(level, context.account);
-    await assertPlanOwner(context.ports.auth, context.account, plan.ownerId, context.signal);
+    await assertPlanOwner(context.ports.auth, context.account, plan.ownerId, context.signal, authCallOptions);
   }
 
   const statement = plan.statement;
@@ -318,7 +320,13 @@ export async function runPlannedRead(plan: PlannedRead, context: HandlerContext)
   if (context.options.uncappedReads === "refuse") {
     throw new BigQueryError("CAP_NOT_ENFORCEABLE", "This account refuses reads the byte cap cannot bound", "Narrow the query to native tables without row access policies, or ask the person to set uncappedReads to ask.");
   }
-  await assertPlanOwner(context.ports.auth, context.account, plan.ownerId, context.signal);
+  await assertPlanOwner(
+    context.ports.auth,
+    context.account,
+    plan.ownerId,
+    context.signal,
+    context.sessionID !== "" ? { sessionID: context.sessionID } : undefined,
+  );
   const statement = plan.statement;
   if (statement.capBytes > context.options.maxBytesCeiling) {
     throw new BigQueryError(

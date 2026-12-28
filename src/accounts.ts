@@ -17,8 +17,101 @@ import {
 import { type AuthContext, authHost, integrationMethod, type RevokeSnapshot } from "./auth/index.js";
 import { BigQueryError } from "./domain/errors.js";
 import { manifest } from "./manifest.js";
-import { type AccountOptions, AccountSchema, type Options } from "./options.js";
+import { type AccountOptions, markExplicitAccountMode, type Options } from "./options.js";
 import { ownValue } from "./own.js";
+
+/** Closed allow-list matching `capabilities.accounts.dynamicProfile` in `package.json`. */
+export const DYNAMIC_ACCOUNT_PROFILE_FIELDS = [
+  "access",
+  "mode",
+  "scopes",
+] as const;
+
+const ALLOWED_DYNAMIC_FIELDS: ReadonlySet<string> = new Set(DYNAMIC_ACCOUNT_PROFILE_FIELDS);
+const ALLOWED_DYNAMIC_MODES: ReadonlySet<string> = new Set(["interactive", "broker"]);
+
+const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
+const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+const BARE_HOST_PORT_RE = /^\[[^\]]+\](?::\d*)?$|^[a-z0-9._-]+:\d*$/i;
+const ENV_TEMPLATE_RE = /\{env:|\$\{/i;
+const GOOGLE_SCOPE_URL_RE = /^https:\/\/www\.googleapis\.com\/auth\/[\w.-]+$/;
+const SCOPE_BAD_RE = /[/\\?#@\s:]/;
+const MAX_IDENTIFIER_LEN = 256;
+const MAX_SCOPE_LEN = 256;
+const MAX_LIST_ITEMS = 64;
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) return false;
+  const proto = Object.getPrototypeOf(value);
+  return proto === Object.prototype || proto === null;
+}
+
+function enumValueProblem(value: unknown, where: string): string | undefined {
+  if (typeof value !== "string") return `${where}: must be a string`;
+  if (value.trim().length === 0) return `${where}: must not be empty`;
+  if (value.length > MAX_IDENTIFIER_LEN) return `${where}: must be at most ${MAX_IDENTIFIER_LEN} characters`;
+  if (CONTROL_CHARS.test(value)) return `${where}: must not contain control characters`;
+  if (ENV_TEMPLATE_RE.test(value)) return `${where}: must not reference an environment variable`;
+  if (URL_SCHEME_RE.test(value) || BARE_HOST_PORT_RE.test(value) || value.includes("://") || /[/\\?#@\s:]/.test(value)) {
+    return `${where}: must be a fixed option name, not a URL, host, path or address`;
+  }
+  return undefined;
+}
+
+function scopeValueProblem(value: unknown, where: string): string | undefined {
+  if (typeof value !== "string") return `${where}: must be a string`;
+  if (value.trim().length === 0) return `${where}: must not be empty`;
+  if (value.length > MAX_SCOPE_LEN) return `${where}: must be at most ${MAX_SCOPE_LEN} characters`;
+  if (CONTROL_CHARS.test(value)) return `${where}: must not contain control characters`;
+  if (ENV_TEMPLATE_RE.test(value)) return `${where}: must not reference an environment variable`;
+  if (GOOGLE_SCOPE_URL_RE.test(value)) return undefined;
+  if (URL_SCHEME_RE.test(value) || BARE_HOST_PORT_RE.test(value) || SCOPE_BAD_RE.test(value)) {
+    return `${where}: must be a valid Google scope name, not a URL, host, path or address`;
+  }
+  return undefined;
+}
+
+function dynamicProfileIssue(raw: Record<string, unknown>, baseAccount: AccountOptions | undefined): string | undefined {
+  for (const key of Object.getOwnPropertyNames(raw)) {
+    if (!ALLOWED_DYNAMIC_FIELDS.has(key)) {
+      return `at ${key}: is not allowed on a dynamically added account`;
+    }
+    const value = Object.hasOwn(raw, key) ? raw[key] : undefined;
+    if (value === undefined) continue;
+    if (key === "mode") {
+      const enumIssue = enumValueProblem(value, "mode");
+      if (enumIssue !== undefined) return `at ${enumIssue}`;
+      if (!ALLOWED_DYNAMIC_MODES.has(value as string)) {
+        return 'at mode: must be "interactive" or "broker" on a dynamically added account';
+      }
+      continue;
+    }
+    if (key === "access") {
+      const enumIssue = enumValueProblem(value, "access");
+      if (enumIssue !== undefined) return `at ${enumIssue}`;
+      if (value !== "read" && value !== "write") {
+        return 'at access: must be "read" or "write"';
+      }
+      if (value === "write" && baseAccount?.level !== "write") {
+        return 'at access: "write" exceeds the rights of the first account';
+      }
+      continue;
+    }
+    if (key === "scopes") {
+      if (!Array.isArray(value)) return "at scopes: must be an array of scope names";
+      if (value.length > MAX_LIST_ITEMS) return `at scopes: must contain at most ${MAX_LIST_ITEMS} items`;
+      const allowedScopes = new Set(baseAccount?.scopes ?? []);
+      for (let i = 0; i < value.length; i += 1) {
+        const issue = scopeValueProblem(value[i], `scopes[${i}]`);
+        if (issue !== undefined) return `at ${issue}`;
+        if (!allowedScopes.has(value[i] as string)) {
+          return `at scopes: "${value[i] as string}" exceeds the scopes allowed on the first account`;
+        }
+      }
+    }
+  }
+  return undefined;
+}
 
 /** The plugin's context as account registration reads it. */
 export interface AccountsContext extends AuthContext {
@@ -85,42 +178,97 @@ function strictRemoveOutput(value: DynamicAccountRemoveOutput): DynamicAccountRe
   };
 }
 
-function parseDynamicProfile(alias: string, raw: Readonly<Record<string, unknown>> | undefined): AccountOptions {
-  const parsed = AccountSchema.safeParse(raw ?? {});
-  if (!parsed.success) {
-    const issue = parsed.error.issues[0];
-    const path = issue?.path.join(".");
+function parseDynamicProfile(
+  alias: string,
+  raw: Readonly<Record<string, unknown>> | undefined,
+  baseAccount: AccountOptions | undefined,
+): AccountOptions {
+  if (raw !== undefined && !isPlainObject(raw)) {
     throw new BigQueryError(
       "INPUT_INVALID",
-      `Invalid dynamic account profile for '${alias}'${path ? ` at "${path}"` : ""}: ${issue?.message ?? "invalid value"}`,
-      "Pass a valid BigQuery account profile object, or omit profile to use interactive defaults.",
+      `Invalid dynamic account profile for '${alias}': must be a plain object`,
+      "Pass a valid BigQuery account profile object, or omit profile to use defaults.",
     );
   }
-  return parsed.data;
+  const source = raw ?? {};
+  const issue = dynamicProfileIssue(source, baseAccount);
+  if (issue !== undefined) {
+    throw new BigQueryError(
+      "INPUT_INVALID",
+      `Invalid dynamic account profile for '${alias}' ${issue}`,
+      "Pass only allowed dynamic account profile fields (access, mode, scopes), or omit profile to use defaults.",
+    );
+  }
+  const explicitMode = Object.hasOwn(source, "mode") && source["mode"] !== undefined;
+  const mode = Object.hasOwn(source, "mode") && source["mode"] === "broker" ? "broker" : "interactive";
+  const requestedAccess = Object.hasOwn(source, "access") ? source["access"] : undefined;
+  // Omitting `access` on a dynamic profile always defaults to "read" to match `dynamicProfile.properties.access.default`.
+  const level = requestedAccess === "write" && baseAccount?.level === "write" ? "write" : "read";
+  const requestedScopes = Object.hasOwn(source, "scopes") && Array.isArray(source["scopes"])
+    ? (source["scopes"] as string[])
+    : undefined;
+  const effectiveScopes = requestedScopes !== undefined ? [...requestedScopes] : baseAccount?.scopes !== undefined ? [...baseAccount.scopes] : undefined;
+  return markExplicitAccountMode(
+    {
+      mode,
+      level,
+      ...(baseAccount?.datasets !== undefined ? { datasets: baseAccount.datasets } : {}),
+      ...(baseAccount?.inline !== undefined ? { inline: baseAccount.inline } : {}),
+      ...(effectiveScopes !== undefined ? { scopes: effectiveScopes } : {}),
+    },
+    explicitMode,
+  );
+}
+
+function firstStaticAccount(staticAccounts: Readonly<Record<string, AccountOptions>>): AccountOptions | undefined {
+  const firstKey = Object.keys(staticAccounts)[0];
+  return firstKey === undefined ? undefined : ownValue(staticAccounts, firstKey);
+}
+
+function isZeroConfigImplicitDefault(
+  alias: string,
+  profile: Readonly<Record<string, unknown>> | undefined,
+  accountsKeyPresent: boolean,
+  staticAccounts: Readonly<Record<string, AccountOptions>>,
+): boolean {
+  return (
+    !accountsKeyPresent &&
+    Object.keys(staticAccounts).length === 0 &&
+    alias === "default" &&
+    (profile === undefined || Object.getOwnPropertyNames(profile).length === 0)
+  );
 }
 
 function applyProfilesToLiveOptions(
   profiles: readonly AccountProfile[],
   staticAccounts: Readonly<Record<string, AccountOptions>>,
+  accountsKeyPresent: boolean,
   options: Options,
-): readonly string[] {
+): { readonly problems: readonly string[]; readonly invalidAliases: ReadonlySet<string> } {
   const nextAccounts: Record<string, AccountOptions> = Object.create(null);
   const problems: string[] = [];
+  const invalidAliases = new Set<string>();
+  const baseAccount = firstStaticAccount(staticAccounts);
   for (const entry of profiles) {
     const staticProfile = ownValue(staticAccounts, entry.alias);
     if (staticProfile !== undefined) {
       nextAccounts[entry.alias] = staticProfile;
       continue;
     }
+    if (isZeroConfigImplicitDefault(entry.alias, entry.profile, accountsKeyPresent, staticAccounts)) {
+      nextAccounts[entry.alias] = markExplicitAccountMode({ mode: "interactive" }, false);
+      continue;
+    }
     try {
-      nextAccounts[entry.alias] = parseDynamicProfile(entry.alias, entry.profile);
+      nextAccounts[entry.alias] = parseDynamicProfile(entry.alias, entry.profile, baseAccount);
     } catch (error) {
+      invalidAliases.add(entry.alias);
       problems.push(`accounts: dynamic account '${entry.alias}' skipped: ${error instanceof Error ? error.message : String(error)}`);
     }
   }
   // Mutate only the `accounts` field so `options` keeps object identity for `authState`'s WeakMap key.
   (options as { accounts?: Record<string, AccountOptions> }).accounts = nextAccounts;
-  return problems;
+  return { problems, invalidAliases };
 }
 
 /**
@@ -130,6 +278,7 @@ function applyProfilesToLiveOptions(
 export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts {
   const { context, options } = request;
   const host = authHost(context);
+  const accountsKeyPresent = options.accounts !== undefined;
   const staticAccounts: Record<string, AccountOptions> = options.accounts ? { ...options.accounts } : {};
   // Keep a static snapshot for the contract manager so live updates to `options.accounts` never look like static duplicates.
   const staticOptions: Record<string, unknown> = {
@@ -143,9 +292,11 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
     let settings: AccountOptions;
     if (staticSettings !== undefined) {
       settings = staticSettings;
+    } else if (isZeroConfigImplicitDefault(account.alias, account.profile, accountsKeyPresent, staticAccounts)) {
+      settings = markExplicitAccountMode({ mode: "interactive" }, false);
     } else {
       try {
-        settings = parseDynamicProfile(account.alias, account.profile);
+        settings = parseDynamicProfile(account.alias, account.profile, firstStaticAccount(staticAccounts));
       } catch {
         return [];
       }
@@ -175,6 +326,7 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
           },
         );
   let lastProblems: string[] = [];
+  let invalidDynamicAliases: ReadonlySet<string> = new Set();
   let disposed = false;
   let queue: Promise<void> = Promise.resolve();
   const runSerialized = <T>(work: () => Promise<T>): Promise<T> => {
@@ -197,7 +349,10 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
     new BigQueryError(result.code === "ACCOUNT_UNKNOWN" ? "ACCOUNT_UNKNOWN" : "INPUT_INVALID", `${result.code}: ${result.what}`, result.next);
 
   return {
-    profiles: () => (manager === undefined ? staticProfiles() : manager.profiles()),
+    profiles: () =>
+      manager === undefined
+        ? staticProfiles()
+        : manager.profiles().filter((profile) => ownValue(staticAccounts, profile.alias) !== undefined || !invalidDynamicAliases.has(profile.alias)),
     problems: () => lastProblems,
     sync() {
       return runSerialized(async () => {
@@ -213,8 +368,12 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
                 auth,
               });
         if (disposed) return reg;
-        const profileProblems = manager === undefined ? [] : applyProfilesToLiveOptions(manager.profiles(), staticAccounts, options);
-        setProblems([...reg.problems, ...profileProblems]);
+        const applied =
+          manager === undefined
+            ? { problems: [] as readonly string[], invalidAliases: new Set<string>() }
+            : applyProfilesToLiveOptions(manager.profiles(), staticAccounts, accountsKeyPresent, options);
+        invalidDynamicAliases = applied.invalidAliases;
+        setProblems([...reg.problems, ...applied.problems]);
         request.onAccountsChanged?.();
         return { ...reg, problems: [...lastProblems] };
       });
@@ -232,15 +391,16 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
         }
         if (input?.profile !== undefined) {
           const probeAlias = input.alias !== undefined ? input.alias : "a000000000000";
-          parseDynamicProfile(probeAlias, input.profile);
+          parseDynamicProfile(probeAlias, input.profile, firstStaticAccount(staticAccounts));
         }
         const result = await manager.add(input);
         if (!result.ok) {
           throw managerError(result);
         }
         if (disposed) return strictAddOutput({ ...result.value, problems: [...result.value.problems] });
-        const profileProblems = applyProfilesToLiveOptions(manager.profiles(), staticAccounts, options);
-        setProblems([...result.value.problems, ...profileProblems]);
+        const applied = applyProfilesToLiveOptions(manager.profiles(), staticAccounts, accountsKeyPresent, options);
+        invalidDynamicAliases = applied.invalidAliases;
+        setProblems([...result.value.problems, ...applied.problems]);
         request.onAccountsChanged?.();
         return strictAddOutput({ ...result.value, problems: lastProblems });
       });
@@ -268,8 +428,9 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
           await request.onAccountRemoved?.(result.value.alias, snapshot);
         } finally {
           if (!disposed) {
-            const profileProblems = applyProfilesToLiveOptions(manager.profiles(), staticAccounts, options);
-            setProblems([...result.value.problems, ...profileProblems]);
+            const applied = applyProfilesToLiveOptions(manager.profiles(), staticAccounts, accountsKeyPresent, options);
+            invalidDynamicAliases = applied.invalidAliases;
+            setProblems([...result.value.problems, ...applied.problems]);
             request.onAccountsChanged?.();
           }
         }

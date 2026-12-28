@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.0.8 (2026-12-28)
+
+- **Contract `v0.8.1`:** moves to `plugin-contract` `v0.8.1`, commit `ac7885054679c116c4df5633dfd6a258063fd324`.
+- **Host connector-token broker mode (`bigquery`):** adds `mode: "broker"` using the host connector-token kind `"bigquery"` (never `"gws"`), automatic broker mode when a host broker is present and no custom `oauthClient`/`tokenEnv` is configured, honest quiet status `"Your administrator has not set up BigQuery yet"` when unconfigured, and `RATE_LIMITED` mapping on HTTP `429` or explicit rate-limit responses.
+- **Limit what an added account may set:** adds a closed `capabilities.accounts.dynamicProfile` schema and runtime validation for `accounts_add` and stored dynamic profiles (`mode` limited to `"interactive"` or `"broker"`, plain identifiers rejecting URLs, templates, paths, and bare `host:port` values). Stored entries that fail validation are skipped and reported without being deleted from storage.
+- **Dynamic account defaults:** dynamically added accounts default omitted `access` to `"read"` (never exceeding the first configured account) and inherit `datasets`, `inline`, and `scopes` fences from the first configured account; `signInForm()` offers only Read (without `confirmWrite`) when `level` is `"read"`, and `authorize()` refuses Read and write submissions for read-only accounts. Zero-config installations with `options.accounts` omitted keep interactive Read and Read and write sign-in options on the implicit `default` account.
+- **Release metadata:** updates `package.json`, `package-lock.json`, `fixtures/conformance.json`, docs, and tests to `0.0.8`, and rebuilds `dist/index.js`.
+
 ## 0.0.0-beta.4 (2026-12-28)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.8, commit `e8a2dbce6b531a683e8015b1d7c0f1b91029b831`.

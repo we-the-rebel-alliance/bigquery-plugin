@@ -3,7 +3,9 @@
 // unguarded agents from the call, which `register` fills from its own registration.
 import { type AccountStatus, accountStatuses, accountsOf, createAccountTelemetry, STATUS_SCHEMA, statusAnswer } from "@we-the-rebel-alliance/plugin-contract/accounts";
 import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register";
+import { BROKER_NOT_CONFIGURED_MESSAGE, isBrokerNotConfiguredError } from "../auth/broker.js";
 import { BigQueryError } from "../domain/errors.js";
+import { accountsOf as configuredAccountsOf, effectiveAccountMode } from "../options.js";
 import { ownValue } from "../own.js";
 import { mailtoOwner } from "../sources/owner.js";
 import type { HandlerContext, HandlerDeps } from "./context.js";
@@ -11,12 +13,14 @@ import { EMPTY } from "./schemas.js";
 
 /** What one alias's state is, as status reports it. */
 async function signalOf(context: HandlerContext, alias: string): Promise<{ state: AccountStatus["state"]; owner?: AccountStatus["owner"]; reason?: string }> {
-  const settings = ownValue(context.options.accounts, alias);
-  if (settings?.mode === "token") {
-    const value = settings.tokenEnv !== undefined ? process.env[settings.tokenEnv] : undefined;
+  const settings = ownValue(configuredAccountsOf(context.options), alias);
+  const mode = settings === undefined ? "interactive" : effectiveAccountMode(context.options, alias, settings);
+  const authCallOptions = context.sessionID !== "" ? { sessionID: context.sessionID } : undefined;
+  if (mode === "token") {
+    const value = settings?.tokenEnv !== undefined ? process.env[settings.tokenEnv] : undefined;
     if (value === undefined || value.trim() === "") return { state: "needs_sign_in" };
     try {
-      const identity = await context.ports.auth.identity(alias, context.signal);
+      const identity = await context.ports.auth.identity(alias, context.signal, authCallOptions);
       const owner = identity.verified === false ? undefined : mailtoOwner(identity.email);
       return { state: "ready", ...(owner !== undefined ? { owner } : {}) };
     } catch {
@@ -24,10 +28,11 @@ async function signalOf(context: HandlerContext, alias: string): Promise<{ state
     }
   }
   try {
-    const identity = await context.ports.auth.identity(alias, context.signal);
+    const identity = await context.ports.auth.identity(alias, context.signal, authCallOptions);
     const owner = identity.verified === false ? undefined : mailtoOwner(identity.email);
     return { state: "ready", ...(owner !== undefined ? { owner } : {}) };
   } catch (error) {
+    if (isBrokerNotConfiguredError(error)) return { state: "needs_sign_in", reason: BROKER_NOT_CONFIGURED_MESSAGE };
     if (error instanceof BigQueryError && error.code === "AUTH_REQUIRED") return { state: "needs_sign_in" };
     return { state: "error", reason: error instanceof Error ? error.message : String(error) };
   }

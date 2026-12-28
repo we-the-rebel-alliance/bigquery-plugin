@@ -224,7 +224,7 @@ class Listing {
 
 /** The owner every page names: the signed-in account, by its address when Google reports one. */
 async function ownerOf(deps: SourceDeps): Promise<EventsOwner> {
-  return resolveOwner(deps.ports.auth, deps.account, deps.signal)
+  return resolveOwner(deps.ports.auth, deps.account, deps.signal, deps.sessionID !== "" ? { sessionID: deps.sessionID } : undefined)
 }
 
 /** The projects a page reads, in the order the walk visits them: the confirmed scope's, or the billing project. */

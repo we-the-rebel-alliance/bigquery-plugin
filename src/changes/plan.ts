@@ -427,7 +427,8 @@ function planCost(statement: PlannedStatement, prepared: PreparedRead, options: 
 /** One change's plan: the preview, the committing method and the statement the commit re-checks. */
 export async function planChange(category: Category, input: PlanInput, context: HandlerContext): Promise<Record<string, unknown>> {
   const { prepared, script, statement, output } = await classifyAndPreview(input, context, category);
-  const ownerId = await currentMailtoOwnerId(context.ports.auth, context.account, context.signal);
+  const authCallOptions = context.sessionID !== "" ? { sessionID: context.sessionID } : undefined;
+  const ownerId = await currentMailtoOwnerId(context.ports.auth, context.account, context.signal, authCallOptions);
   const change: PlannedChange = {
     category,
     account: context.account,
@@ -462,7 +463,8 @@ export async function planQuery(input: PlanInput, context: HandlerContext): Prom
   if (context.options.uncappedReads === "refuse") {
     throw new BigQueryError("CAP_NOT_ENFORCEABLE", "This account refuses reads the byte cap cannot bound", "Narrow the query to native tables without row access policies, or ask the person to set uncappedReads to ask.");
   }
-  const ownerId = await currentMailtoOwnerId(context.ports.auth, context.account, context.signal);
+  const authCallOptions = context.sessionID !== "" ? { sessionID: context.sessionID } : undefined;
+  const ownerId = await currentMailtoOwnerId(context.ports.auth, context.account, context.signal, authCallOptions);
   const query: PlannedRead = { account: context.account, ...(ownerId === undefined ? {} : { ownerId }), sessionID: context.sessionID, statement };
   const cost = planCost(statement, prepared, context.options);
   const changes: string[] = [];

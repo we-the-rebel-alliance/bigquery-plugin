@@ -17,9 +17,10 @@ import { accountLabel, accountName } from "@we-the-rebel-alliance/plugin-contrac
 import { WRITE_LEVEL_AVAILABLE } from "../constants.js";
 import { BigQueryError } from "../domain/errors.js";
 import { decideLevel, type Level, type LevelDecision, type Mode, SCOPES, type SignInRecord } from "../domain/levels.js";
-import { type AccountOptions, accountsOf, type Options } from "../options.js";
+import { type AccountOptions, accountsOf, effectiveAccountMode, type Options } from "../options.js";
 import { ownValue } from "../own.js";
-import type { AccessToken, AuthPort, Identity } from "../ports.js";
+import type { AccessToken, AuthCallOptions, AuthPort, Identity } from "../ports.js";
+import { type BrokerCredentialCache, brokerScopes, createBrokerCredentialCache } from "./broker.js";
 import { type ClientChoice, clientFromOption, clientRequired, resolveClient } from "./client.js";
 import { readSignIn, type StoredSignIn, signInClient, signInMetadata } from "./credential.js";
 import { integrationIdFor, readAnswer, redirectFor, signInForm, signInScopes } from "./form.js";
@@ -75,6 +76,7 @@ class BigQueryAuth implements AuthPort {
   private readonly now: () => number;
   private readonly env: NodeJS.ProcessEnv;
   private readonly state: AuthState;
+  private readonly broker: BrokerCredentialCache;
 
   constructor(deps: AuthEnv) {
     this.options = deps.options;
@@ -82,24 +84,46 @@ class BigQueryAuth implements AuthPort {
     this.now = deps.now ?? Date.now;
     this.env = deps.env ?? process.env;
     this.state = authState(deps.options, deps.stateDir ?? stateDirOf(this.env));
+    this.broker = createBrokerCredentialCache({ env: this.env, fetch: this.fetch, now: this.now });
+    this.state.brokerCache = this.broker;
+  }
+
+  private modeOf(alias: string, settings: AccountOptions): Mode {
+    return effectiveAccountMode(this.options, alias, settings, this.env);
   }
 
   accounts(): readonly { readonly alias: string; readonly mode: Mode }[] {
-    return Object.entries(accountsOf(this.options)).map(([alias, settings]) => ({ alias, mode: settings.mode }));
+    return Object.entries(accountsOf(this.options, this.env)).map(([alias, settings]) => ({ alias, mode: this.modeOf(alias, settings) }));
   }
 
-  async token(alias: string, signal: AbortSignal): Promise<AccessToken> {
+  async token(alias: string, signal: AbortSignal, options?: AuthCallOptions): Promise<AccessToken> {
     stopped(signal);
     const settings = this.account(alias);
-    if (settings.mode === "token") return this.tokenEnv(alias, settings);
+    const mode = this.modeOf(alias, settings);
+    if (mode === "token") return this.tokenEnv(alias, settings);
+    if (mode === "broker") return this.tokenBroker(alias, settings, signal, options);
     return this.tokenInteractive(alias, signal);
   }
 
-  async level(alias: string, signal: AbortSignal): Promise<LevelDecision> {
+  async level(alias: string, signal: AbortSignal, options?: Pick<AuthCallOptions, "sessionID">): Promise<LevelDecision> {
     stopped(signal);
     const settings = this.account(alias);
-    if (settings.mode !== "interactive") {
-      return decideLevel({ mode: settings.mode, ...(settings.level !== undefined ? { configured: settings.level } : {}), writeAvailable: WRITE_LEVEL_AVAILABLE });
+    const mode = this.modeOf(alias, settings);
+    if (mode === "token") {
+      return decideLevel({ mode, ...(settings.level !== undefined ? { configured: settings.level } : {}), writeAvailable: WRITE_LEVEL_AVAILABLE });
+    }
+    if (mode === "broker") {
+      const configured = settings.level;
+      if (configured !== "write" || !WRITE_LEVEL_AVAILABLE) {
+        return decideLevel({ mode: "broker", ...(configured !== undefined ? { configured } : {}), writeAvailable: WRITE_LEVEL_AVAILABLE });
+      }
+      const cred = await this.brokerCredential(alias, settings, signal, options);
+      return decideLevel({
+        mode: "broker",
+        configured,
+        writeAvailable: WRITE_LEVEL_AVAILABLE,
+        refreshedScopes: cred.scopesReported ? cred.grantedScopes : [],
+      });
     }
     const { connection, credential } = await this.active(alias, signal);
     const stored = this.stored(alias, credential);
@@ -120,10 +144,15 @@ class BigQueryAuth implements AuthPort {
     return decideLevel({ ...input, refreshedScopes: this.state.refreshed.get(key) ?? [] });
   }
 
-  async identity(alias: string, signal: AbortSignal): Promise<Identity> {
+  async identity(alias: string, signal: AbortSignal, options?: Pick<AuthCallOptions, "sessionID">): Promise<Identity> {
     stopped(signal);
     const settings = this.account(alias);
-    if (settings.mode === "interactive") {
+    const mode = this.modeOf(alias, settings);
+    if (mode === "broker") {
+      const cred = await this.brokerCredential(alias, settings, signal, options);
+      return cred.email !== undefined ? { email: cred.email, verified: true } : { verified: false };
+    }
+    if (mode === "interactive") {
       const { credential } = await this.active(alias, signal);
       const stored = this.stored(alias, credential);
       return stored.record.email ? { email: stored.record.email, verified: true } : { verified: false };
@@ -150,7 +179,8 @@ class BigQueryAuth implements AuthPort {
   /** From the active credential's sign-in record, as `bindingOf` reads it; no Google call, and no refusal. */
   async binding(alias: string, signal: AbortSignal): Promise<"bound" | "unbound" | undefined> {
     stopped(signal);
-    if (this.account(alias).mode !== "interactive") return undefined;
+    const settings = this.account(alias);
+    if (this.modeOf(alias, settings) !== "interactive") return undefined;
     const host = this.state.host;
     if (!host) return undefined;
     const active = await activeCredential(host, integrationIdFor(alias));
@@ -159,6 +189,38 @@ class BigQueryAuth implements AuthPort {
     const connectionId = typeof active.connection.id === "string" && active.connection.id !== "" ? active.connection.id : undefined;
     if (isCredentialRevoked(this.state, alias, stored?.record.keyId, connectionId, { confirmOnPending: true })) return undefined;
     return stored?.record.binding;
+  }
+
+  // ── Broker ─────────────────────────────────────────────────────────────
+
+  private brokerRequestedScopes(settings: AccountOptions): readonly string[] {
+    const level: Level = settings.level === "write" ? "write" : "read";
+    return brokerScopes(level, settings.scopes ?? []);
+  }
+
+  private async brokerCredential(alias: string, settings: AccountOptions, signal: AbortSignal, options?: AuthCallOptions) {
+    const scopes = this.brokerRequestedScopes(settings);
+    const cred = await this.broker(
+      alias,
+      {
+        scopes,
+        ...(options?.sessionID === undefined || options.sessionID === "" ? {} : { sessionID: options.sessionID }),
+        ...(options?.forceRefresh === true ? { forceRefresh: true } : {}),
+      },
+      signal,
+    );
+    stopped(signal);
+    return cred;
+  }
+
+  private async tokenBroker(alias: string, settings: AccountOptions, signal: AbortSignal, options?: AuthCallOptions): Promise<AccessToken> {
+    const cred = await this.brokerCredential(alias, settings, signal, options);
+    if (cred.scopesReported) this.requireScope(alias, cred.grantedScopes);
+    return {
+      token: cred.accessToken,
+      expiresAt: cred.expiresAtMs ?? this.now() + 60_000,
+      scopes: cred.grantedScopes,
+    };
   }
 
   // ── Interactive ────────────────────────────────────────────────────────
@@ -304,7 +366,7 @@ class BigQueryAuth implements AuthPort {
   // ── Names ──────────────────────────────────────────────────────────────
 
   private account(alias: string): AccountOptions {
-    const settings = ownValue(accountsOf(this.options), alias);
+    const settings = ownValue(accountsOf(this.options, this.env), alias);
     if (!settings) throw new BigQueryError("ACCOUNT_UNKNOWN", `No account named ${alias} is configured`, "Pass a configured alias; the status method lists them.");
     return settings;
   }
@@ -375,6 +437,13 @@ export function integrationMethod(input: IntegrationRequest): { integrationID: s
 
   const authorize = async (answer: Record<string, unknown>) => {
     const parsed = readAnswer(answer, { configuredClient: configuredClient !== undefined });
+    if (settings.level === "read" && parsed.level === "write") {
+      throw new BigQueryError(
+        "PERMISSION_DENIED",
+        `Account '${alias}' is configured read-only, so Read and write sign-in is not allowed.`,
+        `Set accounts.${alias}.level to "write" in opencode.json if this account should change data, or choose Read.`,
+      );
+    }
     const redirect = redirectFor(parsed, redirectOption);
     const previous = parsed.form ? undefined : await previousClient(host, integrationID);
     const choice = resolveClient({ ...(configured.account ? { account: configured.account } : {}), ...(configured.plugin ? { plugin: configured.plugin } : {}), ...(parsed.form ? { form: parsed.form } : {}), ...(previous ? { previous } : {}) });
@@ -402,7 +471,7 @@ export function integrationMethod(input: IntegrationRequest): { integrationID: s
 
   return {
     integrationID,
-    method: { id: "google", type: "oauth", label: "Sign in with Google", form: signInForm(alias, configuredClient, redirectOption, settings.scopes ?? []) },
+    method: { id: "google", type: "oauth", label: "Sign in with Google", form: signInForm(alias, configuredClient, redirectOption, settings.scopes ?? [], settings.level) },
     authorize,
     refresh: (credential: HostCredential) => refreshSignIn({ alias, name, credential, state, fetch, now }),
     // Google's /revoke endpoint is project-wide (design §3.1), so per-alias revoke clears only this alias's local auth state.
@@ -449,7 +518,7 @@ export interface RevokeSnapshot {
 /** Capture the active credential marker for an interactive alias (before `manager.remove` reloads the integration). */
 export async function captureRevokeSnapshot(context: AuthContext, options: Options, alias: string): Promise<RevokeSnapshot | undefined> {
   const settings = ownValue(accountsOf(options), alias);
-  if (settings !== undefined && settings.mode !== "interactive") return undefined;
+  if (settings !== undefined && effectiveAccountMode(options, alias, settings) !== "interactive") return undefined;
   const integrationID = integrationIdFor(alias);
   const connection = await context.integration.connection.active(integrationID).catch(() => undefined);
   if (!connection) return undefined;
@@ -466,7 +535,7 @@ export async function revokeAliasAuth(context: AuthContext, options: Options, st
   bumpRevokeGeneration(state, alias);
   forgetAlias(state, alias);
   const settings = ownValue(accountsOf(options), alias);
-  if (settings !== undefined && settings.mode !== "interactive") return;
+  if (settings !== undefined && effectiveAccountMode(options, alias, settings) !== "interactive") return;
   const snapshot = preCaptured ?? (await captureRevokeSnapshot(context, options, alias));
   if (!snapshot) return;
   const signInChanged = preCaptured === undefined && (state.signInGeneration.get(alias) ?? 0) !== signInGen;

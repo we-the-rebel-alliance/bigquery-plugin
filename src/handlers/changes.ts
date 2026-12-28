@@ -89,7 +89,8 @@ export function changeHandlers(deps: HandlerDeps): Record<string, MethodHandler>
       const finished = failureFor(found);
       if (finished !== undefined && finished.code !== "CANCELLED") throw finished;
       const job = { project: shown.project, jobId: shown.jobId, location: shown.location };
-      const ownerId = await currentMailtoOwnerId(context.ports.auth, context.account, context.signal);
+      const authCallOptions = context.sessionID !== "" ? { sessionID: context.sessionID } : undefined;
+      const ownerId = await currentMailtoOwnerId(context.ports.auth, context.account, context.signal, authCallOptions);
       return {
         method: "cancel",
         output: { job, jobState: found.state, trust: "untrusted" },
@@ -107,7 +108,8 @@ export function changeHandlers(deps: HandlerDeps): Record<string, MethodHandler>
     run: mapped(async (_input, call) => {
       const plan = cancelPlanOf(call.plan);
       const context = withCall(deps, call);
-      await assertPlanOwner(context.ports.auth, context.account, plan.ownerId, context.signal);
+      const authCallOptions = context.sessionID !== "" ? { sessionID: context.sessionID } : undefined;
+      await assertPlanOwner(context.ports.auth, context.account, plan.ownerId, context.signal, authCallOptions);
       const { ref, found, shown } = await cancellable({ project: plan.job.projectId, jobId: plan.job.jobId, ...(plan.job.location !== undefined ? { location: plan.job.location } : {}) }, context);
       const finished = failureFor(found);
       if (finished !== undefined && finished.code !== "CANCELLED") throw finished;
@@ -141,7 +143,8 @@ async function cancellable(input: CancelInput, context: ReturnType<typeof withCa
   const ref = { projectId: project, jobId: String(input.jobId), ...(location !== undefined ? { location } : {}) };
   // Only a job this plugin started: the plugin's own `oc_` job id and its server-side label. A Read account may cancel
   // only the plugin's read jobs; anything else is someone's scheduled query or ETL (review bigquery-8 H-2).
-  const level = await context.ports.auth.level(context.account, context.signal);
+  const authCallOptions = context.sessionID !== "" ? { sessionID: context.sessionID } : undefined;
+  const level = await context.ports.auth.level(context.account, context.signal, authCallOptions);
   const found = await context.ports.bigquery.getJob(context.account, ref, context.signal);
   const labels = found.labels ?? {};
   if (labels.oc_plugin !== PLUGIN_LABEL || !found.ref.jobId.startsWith("oc_")) {

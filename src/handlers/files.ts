@@ -120,7 +120,8 @@ async function plan(input: SaveInput, context: HandlerContext): Promise<Record<s
     ...(rows === undefined ? {} : { rows }),
     trust: "untrusted",
   };
-  const ownerId = await currentMailtoOwnerId(context.ports.auth, context.account, context.signal);
+  const authCallOptions = context.sessionID !== "" ? { sessionID: context.sessionID } : undefined;
+  const ownerId = await currentMailtoOwnerId(context.ports.auth, context.account, context.signal, authCallOptions);
   const save: PlannedSave = {
     account: context.account,
     ...(ownerId === undefined ? {} : { ownerId }),
@@ -142,7 +143,8 @@ async function plan(input: SaveInput, context: HandlerContext): Promise<Record<s
 
 /** A save commit: the plan's file, re-checked and written, with the action's output and trust mark. */
 async function saveCommit(plan: PlannedSave, context: HandlerContext): Promise<Record<string, unknown>> {
-  await assertPlanOwner(context.ports.auth, context.account, plan.ownerId, context.signal);
+  const authCallOptions = context.sessionID !== "" ? { sessionID: context.sessionID } : undefined;
+  await assertPlanOwner(context.ports.auth, context.account, plan.ownerId, context.signal, authCallOptions);
   const { target, status, page } = await inspect(
     {
       project: plan.project,

@@ -9,6 +9,7 @@
  *
  * The types are structural twins of the public plugin API's connection surface, so no private host package is imported.
  */
+import type { BrokerCredentialCache } from "./broker.js"
 import { stateDirOf } from "./keys.js"
 
 /** OpenCode's connection info, reduced to what auth reads. */
@@ -76,6 +77,8 @@ export interface AuthState {
   readonly signInGeneration: Map<string, number>
   /** Sign-in generation recorded for each `alias|keyId` when `completeSignIn` issued it (persists past pending confirmation). */
   readonly keySignInGen: Map<string, number>
+  /** Optional in-memory broker credential cache shared with `forgetAlias` for per-alias invalidation. */
+  brokerCache?: BrokerCredentialCache
 }
 
 const states = new WeakMap<object, AuthState>()
@@ -117,6 +120,7 @@ export const answerKey = (alias: string, keyId: string) => `${alias}|${keyId}`
 export function forgetAlias(state: AuthState, alias: string): void {
   state.tokens.delete(alias)
   state.tokenIdentities.delete(alias)
+  state.brokerCache?.invalidate(alias)
   for (const key of [...state.refreshed.keys()]) if (key.startsWith(`${alias}|`)) state.refreshed.delete(key)
   for (const key of [...state.rotated.keys()]) if (key.startsWith(`${alias}|`)) state.rotated.delete(key)
   for (const key of [...state.inflight.keys()]) if (key.startsWith(`${alias}|`)) state.inflight.delete(key)

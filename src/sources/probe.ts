@@ -26,7 +26,7 @@ export async function probeSource(deps: SourceDeps, input: unknown): Promise<Pro
   const named = raw["source"];
   const source = named === undefined ? "jobs" : typeof named === "string" ? SOURCES[named] : undefined;
   if (source === undefined) throw sourceError("SOURCE_UNKNOWN", `This plugin has no source "${String(named)}"`, "Pass source jobs, source saved or source query.");
-  const owner = await resolveOwner(deps.ports.auth, deps.account, deps.signal);
+  const owner = await resolveOwner(deps.ports.auth, deps.account, deps.signal, deps.sessionID !== "" ? { sessionID: deps.sessionID } : undefined);
   // One probe for the plugin, called per source: the contract's `sources.probe` names the method once, and the reader
   // sends the item's `input.source` with it (`{ source, account }`), which the answer names back.
   return probeResult({ source, account: deps.account, owner });

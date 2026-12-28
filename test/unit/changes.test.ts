@@ -209,7 +209,7 @@ describe("changes", () => {
       }),
     };
     const { createHandlers } = await import("../../src/handlers/index.js");
-    const handlers = createHandlers({ manifest: h.manifest, ports, options: h.options, version: "0.0.0-beta.4", hostVersion: "2.6.7", accountProblems: [] });
+    const handlers = createHandlers({ manifest: h.manifest, ports, options: h.options, version: "0.0.8", hostVersion: "2.6.7", accountProblems: [] });
     const plan = (await handlers.plan_write!.run({ sql: ORDER_COPY }, testCall("work"))) as Record<string, unknown>;
     await expect(handlers.write!.run({ planId: "x" }, testCall("work", { plan }))).rejects.toMatchObject({
       refusal: { code: "UNAVAILABLE", message: expect.stringContaining("may have started") },

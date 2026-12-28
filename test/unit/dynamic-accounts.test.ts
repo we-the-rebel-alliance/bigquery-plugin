@@ -98,8 +98,10 @@ describe("dynamic accounts", () => {
 
     // Reserved "default" alias is refused.
     await expect(controller.add({ alias: "default" })).rejects.toMatchObject({ code: "INPUT_INVALID" });
-    // Invalid profile is refused before persisting.
+    // Invalid profiles (including disallowed fields and token mode) are refused before persisting.
     await expect(controller.add({ profile: { mode: "token" } })).rejects.toMatchObject({ code: "INPUT_INVALID" });
+    await expect(controller.add({ profile: { mode: "token", tokenEnv: "BQ_DYNAMIC_TOKEN" } })).rejects.toMatchObject({ code: "INPUT_INVALID" });
+    await expect(controller.add({ profile: { billingProject: "beta-analytics" } })).rejects.toMatchObject({ code: "INPUT_INVALID" });
 
     // Opaque alias generation + strict output (no undefined optional fields).
     const first = await controller.add({});
@@ -110,7 +112,7 @@ describe("dynamic accounts", () => {
 
     const second = await controller.add({
       alias: "a111111111111",
-      profile: { billingProject: "beta-analytics" },
+      profile: { mode: "interactive" },
       label: "Beta",
       ownerId: "mailto:beta@example.test",
     });
@@ -118,8 +120,8 @@ describe("dynamic accounts", () => {
     expect(second.label).toBe("Beta");
     expect(second.ownerId).toBe("mailto:beta@example.test");
     expect(second.problems).toEqual([]);
-    expect(options.accounts?.[first.alias]).toEqual({ mode: "interactive" });
-    expect(options.accounts?.["a111111111111"]).toEqual({ mode: "interactive", billingProject: "beta-analytics" });
+    expect(options.accounts?.[first.alias]).toEqual({ mode: "interactive", level: "read" });
+    expect(options.accounts?.["a111111111111"]).toEqual({ mode: "interactive", level: "read" });
 
     // Handlers read live profiles immediately without restarting.
     const h = harness();
@@ -150,10 +152,10 @@ describe("dynamic accounts", () => {
     expect(options.accounts?.["a111111111111"]).toBeDefined();
     expect(options.accounts?.["work"]).toBeDefined();
 
-    // Re-adding the removed alias in token mode succeeds cleanly and exposes the new mode.
-    const readded = await controller.add({ alias: first.alias, profile: { mode: "token", tokenEnv: "BQ_DYNAMIC_TOKEN" } });
+    // Re-adding the removed alias with an allowed interactive profile succeeds cleanly.
+    const readded = await controller.add({ alias: first.alias, profile: { mode: "interactive" } });
     expect(readded.alias).toBe(first.alias);
-    expect(options.accounts?.[first.alias]).toEqual({ mode: "token", tokenEnv: "BQ_DYNAMIC_TOKEN" });
+    expect(options.accounts?.[first.alias]).toEqual({ mode: "interactive", level: "read" });
     await controller.remove({ alias: first.alias });
     expect(options.accounts?.[first.alias]).toBeUndefined();
 
@@ -162,7 +164,7 @@ describe("dynamic accounts", () => {
     await expect(controller.remove({ alias: "work" })).rejects.toMatchObject({ code: "INPUT_INVALID" });
 
     // Accounts add/remove RPC handlers return strict shapes without undefined fields.
-    const rpcAdded = (await handlers.accounts_add!.run({ profile: { billingProject: "gamma-analytics" } }, testCall("work"))) as Record<string, unknown>;
+    const rpcAdded = (await handlers.accounts_add!.run({ profile: {} }, testCall("work"))) as Record<string, unknown>;
     expect(String(rpcAdded["alias"])).toMatch(/^a[0-9a-f]{12}$/);
     expect("label" in rpcAdded).toBe(false);
     expect("ownerId" in rpcAdded).toBe(false);
