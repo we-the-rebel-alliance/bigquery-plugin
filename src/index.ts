@@ -7,6 +7,7 @@ import { createPluginAccounts } from "./accounts.js";
 import { grantWiring } from "./action-grant.js";
 import { type AuthContext, attachAuthHost, authHost, captureRevokeSnapshot, createAuthPort, hasPersistedSignIn, revokeAliasAuth } from "./auth/index.js";
 import { stateDirOf } from "./auth/keys.js";
+import { authState } from "./auth/state.js";
 import { BigQueryError } from "./domain/errors.js";
 import { createHandlers } from "./handlers/index.js";
 import { manifest, packageFile, version } from "./manifest.js";
@@ -56,6 +57,7 @@ export default Plugin.define({
       const refreshAfterSignIn = (alias: string, keyId: string): void => {
         const seq = (signInSequence.get(alias) ?? 0) + 1;
         signInSequence.set(alias, seq);
+        const revokeGen = authState(options, stateDir).revokeGeneration.get(alias) ?? 0;
         void (async () => {
           const authCtx = context as unknown as AuthContext;
           const delays = [0, 20, 60, 150, 350, 800, 1500, 2500];
@@ -63,7 +65,7 @@ export default Plugin.define({
             if (delay === 0) await Promise.resolve();
             else await waitDelay(delay);
             if (disposed || signInSequence.get(alias) !== seq) return;
-            if (await hasPersistedSignIn(authCtx, options, stateDir, alias, keyId, () => !disposed && signInSequence.get(alias) === seq)) {
+            if (await hasPersistedSignIn(authCtx, options, stateDir, alias, keyId, () => !disposed && signInSequence.get(alias) === seq, revokeGen)) {
               if (!disposed && signInSequence.get(alias) === seq) {
                 scheduleSkillsSync();
               }

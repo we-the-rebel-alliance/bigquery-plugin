@@ -482,9 +482,11 @@ export async function hasPersistedSignIn(
   alias: string,
   keyId: string,
   isCurrent?: () => boolean,
+  expectedRevokeGen?: number,
 ): Promise<boolean> {
   const state = authState(options, stateDir);
-  const revokeGen = state.revokeGeneration.get(alias) ?? 0;
+  const revokeGen = expectedRevokeGen ?? (state.revokeGeneration.get(alias) ?? 0);
+  if ((state.revokeGeneration.get(alias) ?? 0) !== revokeGen) return false;
   const integrationID = integrationIdFor(alias);
   const found = await activeCredential(authHost(context), integrationID);
   if (!found) return false;
@@ -492,6 +494,7 @@ export async function hasPersistedSignIn(
   if ((state.revokeGeneration.get(alias) ?? 0) !== revokeGen) return false;
   if (isCurrent !== undefined && !isCurrent()) return false;
   if (state.revokedKeys.get(alias)?.has(keyId)) return false;
+  if (hasConnRevocationMarker(state, alias) && !state.pendingSignInKeys.get(alias)?.has(keyId)) return false;
   confirmPersistedKeyId(state, alias, keyId);
   return true;
 }
@@ -536,6 +539,9 @@ async function refreshSignIn(input: { readonly alias: string; readonly name: str
     throw new BigQueryError("AUTH_REQUIRED", `The stored Google sign-in for ${input.alias} has no sign-in record`, `Run /connect and choose ${input.name} to sign in again.`);
   }
   const activeConn = await input.state.host?.active(integrationIdFor(input.alias)).catch(() => undefined);
+  if ((input.state.revokeGeneration.get(input.alias) ?? 0) !== revokeGen || (input.state.signInGeneration.get(input.alias) ?? 0) !== signInGen) {
+    throw new BigQueryError("AUTH_REQUIRED", `The Google sign-in for ${input.alias} has been revoked`, `Run /connect and choose ${input.name} to sign in again.`);
+  }
   const connectionId = typeof activeConn?.id === "string" && activeConn.id !== "" ? activeConn.id : undefined;
   const revokedWithoutConn =
     connectionId === undefined &&

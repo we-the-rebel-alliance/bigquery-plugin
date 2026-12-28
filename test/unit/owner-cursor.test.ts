@@ -234,6 +234,7 @@ describe("owner identity, cursor binding and plan/commit swap refusal", () => {
         }),
       };
       fakeAuthContext.integration.connection.resolve = async () => freshCredential;
+      recordPendingSignInKey(authState(options, "/tmp/bigquery-revoke-state"), "work", "key-fresh-2");
       expect(await hasPersistedSignIn(fakeAuthContext, options, "/tmp/bigquery-revoke-state", "work", "key-fresh-2")).toBe(true);
       expect(await auth.identity("work", new AbortController().signal)).toEqual({ email: "alice@example.test", verified: true });
 
@@ -263,7 +264,15 @@ describe("owner identity, cursor binding and plan/commit swap refusal", () => {
         }),
       };
       fakeAuthContext.integration.connection.resolve = async () => newerCredential;
-      expect(await hasPersistedSignIn(fakeAuthContext, options, "/tmp/bigquery-revoke-state", "work", "key-fresh-3")).toBe(true);
+      // Without pendingSignInKeys (e.g. a revoke bumped revokeGeneration and cleared pending), hasPersistedSignIn returns false and keeps conn:<id>.
+      expect(await hasPersistedSignIn(fakeAuthContext, options, "/tmp/bigquery-revoke-state", "work", "key-fresh-3")).toBe(false);
+      await expect(auth.identity("work", new AbortController().signal)).rejects.toMatchObject({ code: "AUTH_REQUIRED" });
+      // With a matching expectedRevokeGen from before a revoke, hasPersistedSignIn refuses immediately.
+      const preRevokeGen = authState(options, "/tmp/bigquery-revoke-state").revokeGeneration.get("work") ?? 0;
+      recordPendingSignInKey(authState(options, "/tmp/bigquery-revoke-state"), "work", "key-fresh-3");
+      expect(await hasPersistedSignIn(fakeAuthContext, options, "/tmp/bigquery-revoke-state", "work", "key-fresh-3", undefined, preRevokeGen - 1)).toBe(false);
+      expect(authState(options, "/tmp/bigquery-revoke-state").revokedKeys.get("work")?.has("conn:conn-1")).toBe(true);
+      expect(await hasPersistedSignIn(fakeAuthContext, options, "/tmp/bigquery-revoke-state", "work", "key-fresh-3", undefined, preRevokeGen)).toBe(true);
       expect(await auth.identity("work", new AbortController().signal)).toEqual({ email: "alice@example.test", verified: true });
 
       // Direct integrationMethod.revoke() also marks the active keyId revoked and notifies onRevoked.

@@ -187,10 +187,12 @@ export function isCredentialRevoked(
  */
 export function confirmPersistedKeyId(state: AuthState, alias: string, keyId: string): void {
   const pending = state.pendingSignInKeys.get(alias)
+  const isPending = Boolean(pending?.has(keyId))
   if (pending) {
     pending.delete(keyId)
     if (pending.size === 0) state.pendingSignInKeys.delete(alias)
   }
+  if (!isPending) return
   const markers = state.revokedKeys.get(alias)
   if (!markers || markers.has(keyId)) return
   for (const marker of [...markers]) {
