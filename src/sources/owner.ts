@@ -52,11 +52,12 @@ export async function assertPlanOwner(
   account: string,
   plannedOwnerId: string | undefined,
   signal: AbortSignal,
+  options?: { readonly sessionID?: string },
 ): Promise<void> {
   if (plannedOwnerId === undefined) return;
   let current: string | undefined;
   try {
-    const identity = await auth.identity(account, signal);
+    const identity = await auth.identity(account, signal, options);
     current = identity.verified === false ? undefined : mailtoOwner(identity.email)?.id;
   } catch (error) {
     if (error instanceof BigQueryError && (error.code === "CANCELLED" || error.code === "AUTH_REQUIRED")) throw error;

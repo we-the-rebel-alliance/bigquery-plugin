@@ -151,15 +151,20 @@ export interface Identity {
   readonly verified: boolean
 }
 
+export interface AuthCallOptions {
+  readonly sessionID?: string
+  readonly forceRefresh?: boolean
+}
+
 export interface AuthPort {
   /** An access token for the account, from memory or a fresh refresh. Throws `AUTH_REQUIRED` and kin. */
-  token(account: string, signal: AbortSignal): Promise<AccessToken>
+  token(account: string, signal: AbortSignal, options?: AuthCallOptions): Promise<AccessToken>
   /**
    * The account's level. Refreshes first when no refresh has answered in this process, and decides with `decideLevel`
    * from that answer's scopes: `write` only on both checks of design §3.1.
    */
-  level(account: string, signal: AbortSignal): Promise<LevelDecision>
-  identity(account: string, signal: AbortSignal): Promise<Identity>
+  level(account: string, signal: AbortSignal, options?: Pick<AuthCallOptions, "sessionID">): Promise<LevelDecision>
+  identity(account: string, signal: AbortSignal, options?: Pick<AuthCallOptions, "sessionID">): Promise<Identity>
   /** The stored sign-in's device binding; undefined for a headless account or no sign-in; never a Google call. */
   binding(account: string, signal: AbortSignal): Promise<"bound" | "unbound" | undefined>
   /** The configured accounts and their modes. */

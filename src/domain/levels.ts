@@ -22,7 +22,7 @@ export const SCOPES = {
 export const LEVELS = ["read", "write"] as const
 export type Level = (typeof LEVELS)[number]
 
-export const MODES = ["interactive", "token"] as const
+export const MODES = ["interactive", "token", "broker"] as const
 export type Mode = (typeof MODES)[number]
 
 /** The scopes a sign-in at this level requests. */
@@ -78,7 +78,16 @@ export interface LevelInput {
  * this process, and passes it here. A stored scope string is not an input, so it cannot count.
  */
 export function decideLevel(input: LevelInput): LevelDecision {
-  if (input.mode !== "interactive") return read("ACCOUNT_READ_ONLY", `a ${input.mode} account is read-only`)
+  if (input.mode === "token") return read("ACCOUNT_READ_ONLY", "a token account is read-only")
+  if (input.mode === "broker") {
+    if (input.configured !== "write") return read("ACCOUNT_READ_ONLY", "the broker account is configured for read access")
+    if (!input.writeAvailable) return read("WRITE_LEVEL_UNAVAILABLE", "this release ships with the write level turned off")
+    if (input.refreshedScopes === undefined) return read("WRITE_LEVEL_UNVERIFIED", "no token refresh has answered in this process yet")
+    if (!input.refreshedScopes.includes(SCOPES.writeMarker)) {
+      return read("WRITE_LEVEL_UNVERIFIED", "the host broker did not return the write marker scope")
+    }
+    return { level: "write" }
+  }
   const record = input.record
   if (!record || record.level === "read") return read("ACCOUNT_READ_ONLY", "the account signed in with Read")
   if (input.configured === "read") return read("ACCOUNT_READ_ONLY", "the account's level option lowers it to read")
@@ -101,9 +110,9 @@ export function requireWrite(decision: LevelDecision, account: string): void {
   throw new BigQueryError(decision.refusal, `The account ${account} cannot commit changes: ${decision.why}`)
 }
 
-/** The `level` option on a headless account: only `read` is valid (`OPTIONS_INVALID` at option parse). */
+/** The `level` option on a headless token account: only `read` is valid (`OPTIONS_INVALID` at option parse). */
 export function headlessLevelProblem(mode: Mode, level: Level | undefined): string | undefined {
-  return mode !== "interactive" && level === "write" ? `a ${mode} account can only be read in this version` : undefined
+  return mode === "token" && level === "write" ? `a ${mode} account can only be read in this version` : undefined
 }
 
 /**

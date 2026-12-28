@@ -1,0 +1,448 @@
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
+import { afterEach, describe, expect, test } from "vitest";
+import { type AccountsContext, createPluginAccounts } from "../../src/accounts.js";
+import {
+  BROKER_NOT_CONFIGURED_MESSAGE,
+  BROKER_RATE_LIMITED_NEXT,
+  BROKER_REFRESH_MARGIN_MS,
+  hasHostBroker,
+  isBrokerRateLimited,
+} from "../../src/auth/broker.js";
+import { createAuthPort } from "../../src/auth/index.js";
+import { createHandlers } from "../../src/handlers/index.js";
+import { manifest, version } from "../../src/manifest.js";
+import { accountsOf, effectiveAccountMode, loadOptions } from "../../src/options.js";
+import { createHttp } from "../../src/provider/http.js";
+import { createProvider } from "../../src/provider/index.js";
+import { resolveOwner } from "../../src/sources/owner.js";
+import { testCall } from "../support/harness.js";
+import { testClock } from "../support/time.js";
+
+const READ_SCOPES = [
+  "openid",
+  "https://www.googleapis.com/auth/userinfo.email",
+  "https://www.googleapis.com/auth/bigquery",
+];
+const WRITE_SCOPES = [...READ_SCOPES, "https://www.googleapis.com/auth/bigquery.insertdata"];
+
+interface RecordedBrokerCall {
+  readonly kind?: string;
+  readonly scope?: string;
+  readonly scopes?: readonly string[];
+  readonly sessionID?: string;
+  readonly forceRefresh?: boolean;
+}
+
+type BrokerScenario =
+  | { readonly state: "unconfigured" }
+  | { readonly state: "ready"; readonly email?: string; readonly token: string; readonly expiresAt: number; readonly grantedScopes?: readonly string[] }
+  | { readonly state: "disconnected" }
+  | { readonly state: "rate_limited"; readonly message?: string };
+
+async function readJsonBody(request: IncomingMessage): Promise<RecordedBrokerCall> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(Buffer.from(chunk));
+  return JSON.parse(Buffer.concat(chunks).toString("utf8")) as RecordedBrokerCall;
+}
+
+async function startStandInBroker(getScenario: () => BrokerScenario) {
+  const calls: RecordedBrokerCall[] = [];
+  const server = createServer(async (request: IncomingMessage, response: ServerResponse) => {
+    const body = await readJsonBody(request);
+    calls.push(body);
+    const scenario = getScenario();
+    const reply = (status: number, payload: unknown) => {
+      response.writeHead(status, { "content-type": "application/json" });
+      response.end(JSON.stringify(payload));
+    };
+    if (scenario.state === "unconfigured") {
+      reply(404, { error: "no connector configured for bigquery" });
+      return;
+    }
+    if (scenario.state === "disconnected") {
+      reply(401, { error: "connector is signed out" });
+      return;
+    }
+    if (scenario.state === "rate_limited") {
+      reply(429, { error: scenario.message ?? "hourly host token ceiling reached" });
+      return;
+    }
+    reply(200, {
+      accessToken: scenario.token,
+      tokenType: "Bearer",
+      kind: body.kind ?? "bigquery",
+      expiresAt: scenario.expiresAt,
+      ...(scenario.email === undefined ? {} : { email: scenario.email }),
+      ...(scenario.grantedScopes === undefined ? {} : { grantedScopes: scenario.grantedScopes }),
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const address = server.address();
+  if (address === null || typeof address === "string") throw new Error("expected TCP address");
+  const url = `http://127.0.0.1:${address.port}/connector-token`;
+  return {
+    url,
+    calls,
+    close: () => new Promise<void>((resolve, reject) => server.close((err) => (err ? reject(err) : resolve()))),
+  };
+}
+
+function brokerCall(account: string, sessionID: string) {
+  return { ...testCall(account), sessionID };
+}
+
+function memoryStorage(initial?: Map<string, unknown>) {
+  const map = initial ?? new Map<string, unknown>();
+  return {
+    map,
+    async get<T>(key: string): Promise<T | undefined> {
+      return map.get(key) as T | undefined;
+    },
+    async set(key: string, value: unknown): Promise<void> {
+      map.set(key, value);
+    },
+    async remove(key: string): Promise<void> {
+      map.delete(key);
+    },
+  };
+}
+
+function fakeAccountsContext(storage: ReturnType<typeof memoryStorage>) {
+  const integrations = new Map<string, unknown>();
+  const methods = new Map<string, unknown>();
+  const context: AccountsContext = {
+    integration: {
+      connection: {
+        active: async () => undefined,
+        resolve: async () => undefined,
+      },
+      async transform(callback) {
+        const editor = {
+          update(id: string, fn: (item: Record<string, unknown>) => void) {
+            const existing = (integrations.get(id) as Record<string, unknown> | undefined) ?? { id };
+            fn(existing);
+            integrations.set(id, existing);
+          },
+          method: {
+            update(entry: { integrationID?: string; id?: string }) {
+              const key = entry.integrationID ?? entry.id ?? "";
+              integrations.set(key, entry);
+              methods.set(key, entry);
+            },
+          },
+          remove(id: string) {
+            integrations.delete(id);
+            methods.delete(id);
+          },
+        };
+        callback(editor);
+        return { async dispose() {} };
+      },
+      async reload() {},
+    },
+    mcp: {
+      async transform(callback) {
+        callback({ add() {}, set() {}, remove() {} });
+        return { async dispose() {} };
+      },
+      async reload() {},
+    },
+    storage,
+  };
+  return { context, integrations, methods };
+}
+
+describe("connector-token broker lifecycle and dynamic account policy", () => {
+  const cleanupEnv: Array<() => void | Promise<void>> = [];
+
+  afterEach(async () => {
+    while (cleanupEnv.length > 0) await cleanupEnv.pop()?.();
+  });
+
+  test("covers all 7 stand-in broker lifecycle cases", async () => {
+    let nowMs = Date.parse("2026-12-28T12:00:00.000Z");
+    let scenario: BrokerScenario = { state: "unconfigured" };
+    const broker = await startStandInBroker(() => scenario);
+    cleanupEnv.push(() => broker.close());
+
+    const env: NodeJS.ProcessEnv = {
+      OPENCODE_CONNECTOR_TOKEN_URL: broker.url,
+    };
+    expect(hasHostBroker(undefined, env)).toBe(true);
+
+    // Auto-broker mode when account is unconfigured (no explicit mode, no oauthClient, no tokenEnv).
+    const prevBrokerUrl = process.env["OPENCODE_CONNECTOR_TOKEN_URL"];
+    process.env["OPENCODE_CONNECTOR_TOKEN_URL"] = broker.url;
+    cleanupEnv.push(() => {
+      if (prevBrokerUrl === undefined) delete process.env["OPENCODE_CONNECTOR_TOKEN_URL"];
+      else process.env["OPENCODE_CONNECTOR_TOKEN_URL"] = prevBrokerUrl;
+    });
+    const options = loadOptions({ accounts: { work: { billingProject: "alpha-analytics" } } });
+    expect(effectiveAccountMode(options, "work", options.accounts!["work"]!, env)).toBe("broker");
+
+    const tokenInfoCalls: string[] = [];
+    const routedFetch: typeof globalThis.fetch = async (input, init) => {
+      const target = String(input);
+      if (target.includes("/tokeninfo")) {
+        tokenInfoCalls.push(target);
+        return new Response("unexpected tokeninfo", { status: 500 });
+      }
+      return globalThis.fetch(input, init);
+    };
+
+    const auth = createAuthPort({ options, fetch: routedFetch, env, now: () => nowMs });
+    expect(auth.accounts()).toEqual([{ alias: "work", mode: "broker" }]);
+    const ports = createProvider({ options, auth, fetch: routedFetch, clock: testClock(nowMs) });
+    const handlers = createHandlers({ manifest, ports, options, version, hostVersion: "2.6.7", accountProblems: [] });
+    const status = handlers.status!;
+    const accountOf = (answer: unknown) =>
+      (answer as { accounts: Array<{ alias: string; state: string; reason?: string; owner?: { id: string; label: string } }> })
+        .accounts[0]!;
+
+    // 1. Unconfigured admin connector (HTTP 404 / not configured) -> needs_sign_in with exact message, quiet.
+    const unconfiguredFirst = await status.run({}, brokerCall("work", "ses_1"));
+    const unconfiguredAccount = accountOf(unconfiguredFirst);
+    expect(unconfiguredAccount.state).toBe("needs_sign_in");
+    expect(unconfiguredAccount.state).not.toBe("error");
+    expect(unconfiguredAccount.reason).toBe(BROKER_NOT_CONFIGURED_MESSAGE);
+
+    // Repeated poll remains quiet needs_sign_in (never error).
+    const unconfiguredSecond = accountOf(await status.run({}, brokerCall("work", "ses_1")));
+    expect(unconfiguredSecond.state).toBe("needs_sign_in");
+    expect(unconfiguredSecond.reason).toBe(BROKER_NOT_CONFIGURED_MESSAGE);
+    expect(broker.calls[0]?.kind).toBe("bigquery");
+    expect(broker.calls[0]?.kind).not.toBe("gws");
+
+    // 2. Enter client + connect -> status returns ready with mailto: owner.id (no tokeninfo call).
+    scenario = {
+      state: "ready",
+      email: "Analyst@Example.Test",
+      token: "tok-first",
+      expiresAt: Math.floor((nowMs + 120_000) / 1000),
+      grantedScopes: READ_SCOPES,
+    };
+    const connected = accountOf(await status.run({}, brokerCall("work", "ses_1")));
+    expect(connected.state).toBe("ready");
+    expect(connected.owner).toEqual({ id: "mailto:analyst@example.test", label: "analyst@example.test" });
+    expect(tokenInfoCalls).toEqual([]);
+
+    const listed = (await handlers.accounts_list!.run({}, brokerCall("work", "ses_1"))) as {
+      accounts: Array<{ account: string; mode: string; level: string; email?: string; active: boolean }>;
+    };
+    expect(listed.accounts).toEqual([
+      { account: "work", email: "analyst@example.test", mode: "broker", level: "read", active: true },
+    ]);
+
+    // 3. One reading call using the broker token (verifies kind === "bigquery", NOT "gws", exact scopes, sessionID preserved).
+    const callsBeforeRead = broker.calls.length;
+    const readToken = await auth.token("work", new AbortController().signal, { sessionID: "ses_1" });
+    expect(readToken.token).toBe("tok-first");
+    expect(broker.calls.length).toBe(callsBeforeRead); // Cached hit within expiry - 30s.
+
+    const readDifferentSession = await auth.token("work", new AbortController().signal, { sessionID: "ses_2" });
+    expect(readDifferentSession.token).toBe("tok-first");
+    const lastCall = broker.calls[broker.calls.length - 1]!;
+    expect(lastCall.kind).toBe("bigquery");
+    expect(lastCall.kind).not.toBe("gws");
+    expect(lastCall.scope).toBe(READ_SCOPES.join(" "));
+    expect(lastCall.scope).not.toContain("bigquery.readonly");
+    expect(lastCall.sessionID).toBe("ses_2");
+
+    // Verify a BigQuery HTTP request carries the broker token and retries once with forceRefresh on HTTP 401.
+    const seenHeaders: string[] = [];
+    const http = createHttp({
+      auth,
+      retry: { tries: 2, baseDelayMs: 0, maxDelayMs: 0, jitter: false },
+      fetch: async (_url, init) => {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        seenHeaders.push(headers["authorization"] ?? "");
+        if (seenHeaders.length === 1) {
+          return new Response(JSON.stringify({ error: { code: 401, message: "expired" } }), { status: 401 });
+        }
+        return new Response(JSON.stringify({ projects: [{ id: "alpha-analytics" }] }), {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        });
+      },
+    });
+    // 4. Renewal via forceRefresh on HTTP 401 retry AND via near-expiry window.
+    scenario = {
+      state: "ready",
+      email: "analyst@example.test",
+      token: "tok-renewed",
+      expiresAt: Math.floor((nowMs + 120_000) / 1000),
+      grantedScopes: READ_SCOPES,
+    };
+    await http.request({
+      account: "work",
+      sessionID: "ses_1",
+      method: "GET",
+      path: "/projects",
+      task: "projects",
+      signal: new AbortController().signal,
+      idempotent: true,
+    });
+    expect(seenHeaders).toEqual(["Bearer tok-first", "Bearer tok-renewed"]);
+    expect(broker.calls[broker.calls.length - 1]?.forceRefresh).toBe(true);
+
+    // Near-expiry renewal (within BROKER_REFRESH_MARGIN_MS = 30_000).
+    nowMs += 120_000 - BROKER_REFRESH_MARGIN_MS + 1;
+    scenario = {
+      state: "ready",
+      email: "analyst@example.test",
+      token: "tok-expiry-renewed",
+      expiresAt: Math.floor((nowMs + 120_000) / 1000),
+      grantedScopes: READ_SCOPES,
+    };
+    const expiryRenewed = await auth.token("work", new AbortController().signal, { sessionID: "ses_1" });
+    expect(expiryRenewed.token).toBe("tok-expiry-renewed");
+
+    // 5. Disconnect (broker returns signed out) -> status returns needs_sign_in, quiet.
+    scenario = { state: "disconnected" };
+    nowMs += 120_000;
+    const disconnected = accountOf(await status.run({}, brokerCall("work", "ses_1")));
+    expect(disconnected.state).toBe("needs_sign_in");
+    expect(disconnected.reason).not.toBe(BROKER_NOT_CONFIGURED_MESSAGE);
+
+    // 6. HTTP 429 rate limit -> RATE_LIMITED (status never says "could not be reached" or "sign in again").
+    scenario = { state: "rate_limited", message: "hourly host token ceiling exceeded" };
+    await expect(auth.token("work", new AbortController().signal, { sessionID: "ses_3" })).rejects.toMatchObject({
+      code: "RATE_LIMITED",
+      next: BROKER_RATE_LIMITED_NEXT,
+    });
+    const rateLimitedStatus = accountOf(await status.run({}, brokerCall("work", "ses_3")));
+    expect(rateLimitedStatus.state).toBe("error");
+    expect(rateLimitedStatus.reason).toContain("RATE_LIMITED");
+    expect(rateLimitedStatus.reason).toContain("hourly host token ceiling exceeded");
+    expect(rateLimitedStatus.reason?.toLowerCase()).not.toContain("could not be reached");
+    expect(rateLimitedStatus.reason?.toLowerCase()).not.toContain("sign in again");
+
+    // Check rate-limit helper covers 429 and hourly ceiling patterns.
+    expect(isBrokerRateLimited("UNAVAILABLE", "the host connector token endpoint answered 429")).toBe(true);
+    expect(isBrokerRateLimited("UNAVAILABLE", "hourly host token ceiling reached")).toBe(true);
+    expect(isBrokerRateLimited("UNAVAILABLE", "hourly host token ceiling exceeded")).toBe(true);
+    expect(isBrokerRateLimited("RATE_LIMITED", "slow down")).toBe(true);
+    expect(isBrokerRateLimited("UNAVAILABLE", "network timeout")).toBe(false);
+
+    // 7. accounts_add / stored dynamic account closed-allowlist enforcement.
+    const storage = memoryStorage();
+    const fake = fakeAccountsContext(storage);
+    const dynamicOptions = loadOptions({ accounts: { work: { billingProject: "alpha-analytics" } } });
+    const problems: string[] = [];
+    const controller = createPluginAccounts({
+      context: fake.context,
+      options: dynamicOptions,
+      fetch: routedFetch,
+      stateDir: "/tmp/bigquery-broker-policy-test",
+      onProblemsChanged: (next) => problems.splice(0, problems.length, ...next),
+    });
+    await controller.sync();
+
+    const forbiddenProfiles: ReadonlyArray<Record<string, unknown>> = [
+      { mode: "token" },
+      { mode: "token", tokenEnv: "BQ_SECRET" },
+      { tokenEnv: "BQ_SECRET" },
+      { oauthClient: { clientId: "123.apps.googleusercontent.com" } },
+      { broker: { endpoint: "https://example.invalid/broker" } },
+      { clientId: "https://example.invalid/client.json" },
+      { oauth: { clientId: "http://127.0.0.1:8080/client.json" } },
+      { billingProject: "alpha-analytics" },
+      { location: "US" },
+      { datasets: { allow: ["alpha.sales"] } },
+      { inline: { deny: ["alpha.pii"] } },
+      { redirectUri: "https://example.invalid/callback" },
+      { scopes: ["https://www.googleapis.com/auth/drive"] },
+    ];
+    for (const profile of forbiddenProfiles) {
+      await expect(controller.add({ profile }), JSON.stringify(profile)).rejects.toMatchObject({ code: "INPUT_INVALID" });
+    }
+
+    // Seed stored dynamic accounts with forbidden fields; sync must NOT load them, MUST report them, and MUST NOT delete them.
+    // First test the combination including fields rejected by plugin-contract beta.8's schema.
+    const storedInvalidSchema = [
+      { alias: "badenv", addedAt: "2026-12-28T00:00:00.000Z", profile: { mode: "token", tokenEnv: "BQ_SECRET" } },
+      { alias: "badoauth", addedAt: "2026-12-28T00:00:00.000Z", profile: { oauthClient: { clientId: "123.apps.googleusercontent.com" } } },
+      { alias: "badbroker", addedAt: "2026-12-28T00:00:00.000Z", profile: { broker: { endpoint: "https://example.invalid/broker" } } },
+      { alias: "badurl", addedAt: "2026-12-28T00:00:00.000Z", profile: { clientId: "https://example.invalid/client.json" } },
+    ];
+    storage.map.set("accounts.dynamic.v1", storedInvalidSchema);
+
+    const syncedSchema = await controller.sync();
+    for (const badAlias of ["badenv", "badoauth", "badbroker", "badurl"]) {
+      expect(dynamicOptions.accounts?.[badAlias]).toBeUndefined();
+      expect(controller.profiles().some((entry) => entry.alias === badAlias)).toBe(false);
+      expect(fake.integrations.has(`bigquery-${badAlias}`)).toBe(false);
+    }
+    expect(syncedSchema.problems.length).toBeGreaterThanOrEqual(2);
+    expect(problems.length).toBeGreaterThanOrEqual(2);
+    expect(storage.map.get("accounts.dynamic.v1")).toEqual(storedInvalidSchema);
+
+    // Next test entries permitted by plugin-contract beta.8's schema; our closed allow-list must still refuse to load them.
+    const storedPolicyBlocked = [
+      { alias: "badenv", addedAt: "2026-12-28T00:00:00.000Z", profile: { mode: "token", tokenEnv: "BQ_SECRET" } },
+      { alias: "badoauth", addedAt: "2026-12-28T00:00:00.000Z", profile: { oauthClient: { clientId: "123.apps.googleusercontent.com" } } },
+    ];
+    storage.map.set("accounts.dynamic.v1", storedPolicyBlocked);
+
+    const syncedPolicy = await controller.sync();
+    for (const badAlias of ["badenv", "badoauth"]) {
+      expect(dynamicOptions.accounts?.[badAlias]).toBeUndefined();
+      expect(controller.profiles().some((entry) => entry.alias === badAlias)).toBe(false);
+      expect(fake.methods.has(`bigquery-${badAlias}`)).toBe(false);
+    }
+    expect(syncedPolicy.problems.length).toBe(2);
+    expect(problems.length).toBe(2);
+    expect(storage.map.get("accounts.dynamic.v1")).toEqual(storedPolicyBlocked);
+
+    await controller.dispose();
+  });
+
+  test("write-level broker requests insertdata scope and owner falls back when broker omits email", async () => {
+    const nowMs = Date.parse("2026-12-28T12:00:00.000Z");
+    const broker = await startStandInBroker(() => ({
+      state: "ready",
+      token: "tok-write",
+      expiresAt: Math.floor((nowMs + 120_000) / 1000),
+      grantedScopes: WRITE_SCOPES,
+    }));
+    cleanupEnv.push(() => broker.close());
+
+    const env: NodeJS.ProcessEnv = { OPENCODE_CONNECTOR_TOKEN_URL: broker.url };
+    const options = loadOptions({
+      accounts: { writer: { mode: "broker", level: "write", billingProject: "alpha-analytics" } },
+    });
+    const auth = createAuthPort({ options, fetch: globalThis.fetch, env, now: () => nowMs });
+    const decision = await auth.level("writer", new AbortController().signal, { sessionID: "ses_write" });
+    expect(decision).toEqual({ level: "write" });
+    expect(broker.calls[0]?.kind).toBe("bigquery");
+    expect(broker.calls[0]?.scope).toBe(WRITE_SCOPES.join(" "));
+    expect(broker.calls[0]?.sessionID).toBe("ses_write");
+
+    const owner = await resolveOwner(auth, "writer", new AbortController().signal);
+    expect(owner).toEqual({ id: "bigquery:account:writer", label: "BigQuery account writer" });
+  });
+
+  test("never breaks explicit interactive, custom oauthClient, tokenEnv or stock OpenCode without a host", () => {
+    const brokerEnv: NodeJS.ProcessEnv = { OPENCODE_CONNECTOR_TOKEN_URL: "http://127.0.0.1:9999/token" };
+
+    // Explicit interactive stays interactive even when host broker is present.
+    const explicitInteractive = loadOptions({ accounts: { work: { mode: "interactive" } } });
+    expect(effectiveAccountMode(explicitInteractive, "work", explicitInteractive.accounts!["work"]!, brokerEnv)).toBe("interactive");
+
+    // Account-level oauthClient stays interactive.
+    const accountClient = loadOptions({ accounts: { work: { oauthClient: { clientId: "12345.apps.googleusercontent.com" } } } });
+    expect(effectiveAccountMode(accountClient, "work", accountClient.accounts!["work"]!, brokerEnv)).toBe("interactive");
+
+    // Plugin-level oauthClient keeps unconfigured accounts interactive.
+    const pluginClient = loadOptions({ oauthClient: { clientId: "12345.apps.googleusercontent.com" }, accounts: { work: {} } });
+    expect(effectiveAccountMode(pluginClient, "work", pluginClient.accounts!["work"]!, brokerEnv)).toBe("interactive");
+
+    // tokenEnv stays token mode.
+    const tokenMode = loadOptions({ accounts: { ci: { mode: "token", tokenEnv: "BQ_CI_TOKEN" } } });
+    expect(effectiveAccountMode(tokenMode, "ci", tokenMode.accounts!["ci"]!, brokerEnv)).toBe("token");
+
+    // Without host broker, unconfigured accounts default to interactive.
+    const stock = loadOptions({});
+    expect(accountsOf(stock, {})["default"]?.mode).toBe("interactive");
+  });
+});

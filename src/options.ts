@@ -3,8 +3,9 @@
 // no option holds a secret: an OAuth client's secret is not a secret for a Desktop client, and a token is named by the
 // environment variable that holds it, never written here.
 import * as z from "zod";
+import { hasHostBroker } from "./auth/broker.js";
 import { BigQueryError } from "./domain/errors.js";
-import { headlessLevelProblem, LEVELS } from "./domain/levels.js";
+import { headlessLevelProblem, LEVELS, type Mode } from "./domain/levels.js";
 import { DATASET_ID, LOCATION, PROJECT_ID } from "./domain/reference.js";
 
 const UNITS: Readonly<Record<string, number>> = { B: 1, KB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12, KiB: 2 ** 10, MiB: 2 ** 20, GiB: 2 ** 30, TiB: 2 ** 40 };
@@ -39,8 +40,8 @@ const OAuthClientSchema = z.union([
  */
 export const AccountSchema = z
   .strictObject({
-    mode: z.enum(["interactive", "token"]).default("interactive"),
-    /** Can only lower the sign-in's level (design §3.1); `write` on a headless account is refused. */
+    mode: z.enum(["interactive", "token", "broker"]).default("interactive"),
+    /** Can only lower the sign-in's level (design §3.1); `write` on a headless token account is refused. */
     level: z.enum(LEVELS).optional(),
     billingProject: z.string().regex(PROJECT_ID).optional(),
     location: z.string().regex(LOCATION).optional(),
@@ -139,9 +140,50 @@ export const OptionsSchema = z
 
 export type Options = z.output<typeof OptionsSchema>;
 
+/** Tracks accounts whose `mode` was explicitly set in static or dynamic input, without mutating `AccountOptions`. */
+const explicitModeAccounts = new WeakMap<AccountOptions, boolean>();
+
+/** Record whether `account` had an explicit `mode` field in its source configuration. */
+export function markExplicitAccountMode(account: AccountOptions, explicit: boolean): AccountOptions {
+  if (explicit) explicitModeAccounts.set(account, true);
+  else explicitModeAccounts.delete(account);
+  return account;
+}
+
+/** True when `account` can automatically use host connector-token broker mode. */
+export function shouldAutoBroker(
+  options: Pick<Options, "oauthClient">,
+  settings: AccountOptions,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): boolean {
+  if (settings.mode === "broker") return true;
+  if (settings.mode === "token") return false;
+  if (explicitModeAccounts.get(settings) === true) return false;
+  if (settings.oauthClient !== undefined || options.oauthClient !== undefined || settings.tokenEnv !== undefined) {
+    return false;
+  }
+  return hasHostBroker(undefined, env);
+}
+
+/** Effective authentication mode for one account, honouring explicit `mode`, `oauthClient`, `tokenEnv` and host broker detection. */
+export function effectiveAccountMode(
+  options: Pick<Options, "oauthClient">,
+  _alias: string,
+  settings: AccountOptions,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Mode {
+  if (settings.mode === "broker" || settings.mode === "token") return settings.mode;
+  return shouldAutoBroker(options, settings, env) ? "broker" : "interactive";
+}
+
 /** The accounts, with the default when none is configured. */
-export function accountsOf(options: Pick<Options, "accounts">): Readonly<Record<string, AccountOptions>> {
-  return options.accounts && Object.keys(options.accounts).length > 0 ? options.accounts : { default: { mode: "interactive" } };
+export function accountsOf(
+  options: Pick<Options, "accounts" | "oauthClient">,
+  env: Readonly<Record<string, string | undefined>> = process.env,
+): Readonly<Record<string, AccountOptions>> {
+  if (options.accounts && Object.keys(options.accounts).length > 0) return options.accounts;
+  const mode: Mode = options.oauthClient === undefined && hasHostBroker(undefined, env) ? "broker" : "interactive";
+  return { default: { mode } };
 }
 
 /** The dataset id pattern, re-exported for the fence. */
@@ -181,6 +223,21 @@ export function loadOptions(raw: unknown): Options {
       const value = savedQueries[prepared.placeholder];
       delete savedQueries[prepared.placeholder];
       if (value !== undefined) Object.defineProperty(savedQueries, SAVED_PROTO_KEY, { value, enumerable: true, writable: true, configurable: true });
+    }
+    const rawOptions = typeof raw === "object" && raw !== null && !Array.isArray(raw) ? (raw as Record<string, unknown>) : undefined;
+    const rawAccounts =
+      rawOptions !== undefined && typeof rawOptions["accounts"] === "object" && rawOptions["accounts"] !== null && !Array.isArray(rawOptions["accounts"])
+        ? (rawOptions["accounts"] as Record<string, unknown>)
+        : undefined;
+    if (result.data.accounts !== undefined) {
+      for (const [alias, settings] of Object.entries(result.data.accounts)) {
+        const rawAccount =
+          rawAccounts !== undefined && Object.hasOwn(rawAccounts, alias) && typeof rawAccounts[alias] === "object" && rawAccounts[alias] !== null && !Array.isArray(rawAccounts[alias])
+            ? (rawAccounts[alias] as Record<string, unknown>)
+            : undefined;
+        const explicitMode = rawAccount !== undefined && Object.hasOwn(rawAccount, "mode") && rawAccount["mode"] !== undefined;
+        markExplicitAccountMode(settings, explicitMode);
+      }
     }
     return result.data;
   }

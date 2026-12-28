@@ -2,6 +2,7 @@ import { accountsOf } from "@we-the-rebel-alliance/plugin-contract/accounts";
 import { TRUST } from "@we-the-rebel-alliance/plugin-contract/events";
 import type { MethodCall, MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register";
 import { BigQueryError } from "../domain/errors.js";
+import { effectiveAccountMode } from "../options.js";
 import { ownValue } from "../own.js";
 import { mailtoOwner } from "../sources/owner.js";
 import type { HandlerDeps } from "./context.js";
@@ -17,7 +18,7 @@ const ACCOUNTS_LIST_OUTPUT = {
         properties: {
           account: { type: "string", minLength: 1 },
           email: { type: "string", minLength: 1 },
-          mode: { type: "string", enum: ["interactive", "token"] },
+          mode: { type: "string", enum: ["interactive", "token", "broker"] },
           level: { type: "string", enum: ["read", "write"] },
           active: { type: "boolean" },
         },
@@ -42,14 +43,15 @@ export function accountsListHandler(deps: HandlerDeps): MethodHandler {
         const plan = accountsOf(deps.manifest, deps.options as unknown as Record<string, unknown>);
         return plan.ok ? plan.value.accounts : [];
       })();
+      const authCallOptions = call.sessionID !== "" ? { sessionID: call.sessionID } : undefined;
       const accounts: Array<Record<string, unknown>> = [];
       for (const profile of profiles) {
         const settings = ownValue(deps.options.accounts, profile.alias);
-        const mode = settings?.mode ?? "interactive";
+        const mode = settings === undefined ? "interactive" : effectiveAccountMode(deps.options, profile.alias, settings);
         if (mode === "token") {
           const value = settings?.tokenEnv !== undefined ? process.env[settings.tokenEnv] : undefined;
           if (value === undefined || value.trim() === "") continue;
-          const decision = await deps.ports.auth.level(profile.alias, call.signal).catch(() => ({ level: "read" as const }));
+          const decision = await deps.ports.auth.level(profile.alias, call.signal, authCallOptions).catch(() => ({ level: "read" as const }));
           accounts.push({
             account: profile.alias,
             mode,
@@ -60,8 +62,8 @@ export function accountsListHandler(deps: HandlerDeps): MethodHandler {
         }
         try {
           const [identity, decision] = await Promise.all([
-            deps.ports.auth.identity(profile.alias, call.signal),
-            deps.ports.auth.level(profile.alias, call.signal),
+            deps.ports.auth.identity(profile.alias, call.signal, authCallOptions),
+            deps.ports.auth.level(profile.alias, call.signal, authCallOptions),
           ]);
           const owner = identity.verified === false ? undefined : mailtoOwner(identity.email);
           accounts.push({

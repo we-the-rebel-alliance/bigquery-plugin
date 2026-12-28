@@ -11,7 +11,7 @@ import { authState } from "./auth/state.js";
 import { BigQueryError } from "./domain/errors.js";
 import { createHandlers } from "./handlers/index.js";
 import { manifest, packageFile, version } from "./manifest.js";
-import { loadOptions } from "./options.js";
+import { effectiveAccountMode, loadOptions } from "./options.js";
 import { ownValue } from "./own.js";
 import { createProvider } from "./provider/index.js";
 import { readSkills, registerSkills } from "./skills.js";
@@ -102,8 +102,9 @@ export default Plugin.define({
         const controller = new AbortController();
         for (const profile of accounts.profiles()) {
           const settings = ownValue(options.accounts, profile.alias);
-          if (settings?.mode === "token") {
-            const value = settings.tokenEnv !== undefined ? process.env[settings.tokenEnv] : undefined;
+          const mode = settings === undefined ? "interactive" : effectiveAccountMode(options, profile.alias, settings);
+          if (mode === "token") {
+            const value = settings?.tokenEnv !== undefined ? process.env[settings.tokenEnv] : undefined;
             statuses.push({ state: value !== undefined && value.trim() !== "" ? "ready" : "needs_sign_in" });
             continue;
           }

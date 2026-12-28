@@ -183,6 +183,7 @@ export type Method = "GET" | "POST"
 
 export interface Request<T> {
   readonly account: string
+  readonly sessionID?: string
   readonly method: Method
   readonly /** A path under BIGQUERY_API, each segment already encoded (`/projects/invented-project/jobs`). */ path: string
   readonly query?: Readonly<Record<string, string | number | undefined>>
@@ -240,7 +241,10 @@ export function createHttp(deps: HttpDeps): Http {
       let tokenRetry = false
       let attempt = 1
       for (;;) {
-        const token = await deps.auth.token(request.account, request.signal)
+        const token = await deps.auth.token(request.account, request.signal, {
+          ...(request.sessionID === undefined || request.sessionID === "" ? {} : { sessionID: request.sessionID }),
+          ...(tokenRetry ? { forceRefresh: true } : {}),
+        })
         const deadline = withDeadline(request.signal, request.deadlineMs ?? DEADLINE_MS)
         let response: Response | undefined
         let json: unknown
