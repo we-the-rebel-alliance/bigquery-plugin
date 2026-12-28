@@ -20,7 +20,8 @@ export function parseBytes(value: number | string): number {
 
 const bytes = z
   .union([z.number().int().positive(), z.string().regex(/^\d+(?:\.\d+)?\s*(?:B|KB|MB|GB|TB|KiB|MiB|GiB|TiB)$/, "use bytes or a size such as 10GiB")])
-  .transform(parseBytes);
+  .transform(parseBytes)
+  .refine((value) => Number.isSafeInteger(value) && value > 0, "use a positive safe byte size");
 const envVarName = z.string().regex(/^[A-Z_][A-Z0-9_]{0,127}$/, "use an environment variable's name");
 
 /** `"proj.dataset"`, `"proj.*"` or `"*.sales_*"`. */
@@ -74,12 +75,22 @@ const SavedQuerySchema = z.strictObject({
 
 const BudgetSchema = z.strictObject({ daily: bytes.optional(), session: bytes.optional(), action: z.enum(["refuse", "warn"]).default("refuse") });
 
+/** The per-account, per-UTC-day byte limit applied separately to `bigquery.saved` and `bigquery.query` by default. */
+export const DEFAULT_SOURCE_DAILY_BYTES = 16 * 2 ** 30;
+
+/** Limits on the `bigquery.saved` source, set once by a host. */
+const SavedSourceSchema = z.strictObject({
+  dailyBytes: bytes.optional(),
+});
+
 /**
- * `bigquery.query`'s two limits, which a host sets once: the byte cap on one read of app-supplied SQL, never above
- * `maxBytesCeiling`, and whether a query BigQuery cannot serve from its cache may run at all (every such read bills).
+ * `bigquery.query`'s limits, which a host sets once: the byte cap on one read of app-supplied SQL, never above
+ * `maxBytesCeiling`, the per-account UTC-day byte limit, and whether a query BigQuery cannot serve from its cache may
+ * run at all (every such read bills).
  */
 const QuerySourceSchema = z.strictObject({
   maxBytes: bytes.optional(),
+  dailyBytes: bytes.optional(),
   allowUncached: z.boolean().default(false),
 });
 
@@ -110,6 +121,7 @@ export const OptionsSchema = z
     uncappedReads: z.enum(["ask", "refuse"]).default("ask"),
     policyTagged: z.enum(["withhold", "allow"]).default("withhold"),
     savedQueries: z.record(z.string().regex(/^[A-Za-z0-9_-]{1,64}$/), SavedQuerySchema).default({}),
+    savedSource: SavedSourceSchema.optional(),
     querySource: QuerySourceSchema.optional(),
     admin: z.strictObject({ enabled: z.boolean().default(true), requireReason: z.boolean().default(true) }).default({ enabled: true, requireReason: true }),
     allowUntestedHost: z.boolean().default(false),
@@ -135,7 +147,7 @@ export function accountsOf(options: Pick<Options, "accounts">): Readonly<Record<
 /** The dataset id pattern, re-exported for the fence. */
 export { DATASET_ID };
 
-const EXAMPLE = `"plugins": [{ "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.3", "options": { "access": "ask-changes" } }]`;
+const EXAMPLE = `"plugins": [{ "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.4", "options": { "access": "ask-changes" } }]`;
 
 const SAVED_PROTO_KEY = "__proto__";
 

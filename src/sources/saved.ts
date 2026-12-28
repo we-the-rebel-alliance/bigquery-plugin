@@ -86,6 +86,7 @@ export async function savedRead(deps: SourceDeps, name: string, scope?: unknown)
     useCache: true,
     label: `The saved query ${nameOf(name)}`,
     waitSeconds: SOURCE_SECONDS,
+    via: "saved_read",
   })
 }
 

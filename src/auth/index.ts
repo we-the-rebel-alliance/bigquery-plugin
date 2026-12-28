@@ -12,6 +12,7 @@
  * The host is typed structurally (`state.ts`, `AuthHost`), so this module imports no private host package.
  */
 
+import { createHash } from "node:crypto";
 import { accountLabel, accountName } from "@we-the-rebel-alliance/plugin-contract/accounts";
 import { WRITE_LEVEL_AVAILABLE } from "../constants.js";
 import { BigQueryError } from "../domain/errors.js";
@@ -60,6 +61,7 @@ export interface AuthDeps {
 export type AuthEnv = AuthDeps;
 
 const REFRESH_SKEW_MS = 30_000;
+const TOKEN_INFO_TTL_MS = 5 * 60_000;
 const UNAVAILABLE_SIGN_IN = (alias: string) => `No usable Google sign-in for ${alias}`;
 
 /** The auth port (src/ports.ts), for one plugin instance. */
@@ -127,9 +129,22 @@ class BigQueryAuth implements AuthPort {
       return stored.record.email ? { email: stored.record.email, verified: true } : { verified: false };
     }
     const value = this.envToken(alias, settings);
-    if (!value) return { verified: false };
+    if (!value) {
+      this.state.tokenIdentities.delete(alias);
+      return { verified: false };
+    }
+    const tokenHash = createHash("sha256").update(value).digest("hex");
+    const cached = this.state.tokenIdentities.get(alias);
+    if (cached && cached.tokenHash === tokenHash && cached.expiresAt > this.now()) {
+      return { email: cached.email, verified: true };
+    }
     const found = await tokenInfo({ token: value, fetch: this.fetch, signal }).catch(() => undefined);
-    return found?.email && found.verified ? { email: found.email, verified: true } : { verified: false };
+    if (found?.email && found.verified) {
+      this.state.tokenIdentities.set(alias, { tokenHash, email: found.email, expiresAt: this.now() + TOKEN_INFO_TTL_MS });
+      return { email: found.email, verified: true };
+    }
+    if (cached && cached.tokenHash !== tokenHash) this.state.tokenIdentities.delete(alias);
+    return { verified: false };
   }
 
   /** From the active credential's sign-in record, as `bindingOf` reads it; no Google call, and no refusal. */

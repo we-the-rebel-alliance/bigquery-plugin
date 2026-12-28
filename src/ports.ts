@@ -198,6 +198,15 @@ export interface SpendBudgetLimits {
   readonly action: "refuse" | "warn"
 }
 
+/** A per-account, per-UTC-day byte limit for one declared source (`saved_read` or `query_read`). */
+export interface SourceDailyLimit {
+  /** The `via` label the limit applies to. */
+  readonly via: string
+  /** The start of the UTC day in ms. */
+  readonly utcDayStart: number
+  readonly dailyBytes: number
+}
+
 /** One job's reservation request: the cap it may spend and the limits it must fit. */
 export interface ReservationInput {
   readonly at: string
@@ -214,6 +223,7 @@ export interface ReservationInput {
   /** True when the operation must keep the exact cap, as a committed plan does. */
   readonly exactCap?: boolean
   readonly budget?: SpendBudgetLimits
+  readonly sourceLimit?: SourceDailyLimit
 }
 
 /** The atomic answer: a reservation with its granted cap, or why nothing was reserved. */
@@ -224,14 +234,18 @@ export type ReservationOutcome =
       readonly today: number
       readonly session: number
       readonly remainingBytes?: number
+      readonly sourceToday?: number
+      readonly sourceRemainingBytes?: number
     }
   | {
       readonly ok: false
-      readonly reason: "budget" | "estimate"
+      readonly reason: "budget" | "source_budget" | "estimate"
       readonly capBytes?: number
       readonly today: number
       readonly session: number
       readonly remainingBytes?: number
+      readonly sourceToday?: number
+      readonly sourceRemainingBytes?: number
     }
 
 export interface LedgerPort {
@@ -239,8 +253,8 @@ export interface LedgerPort {
   record(entry: SpendEntry): Promise<void>
   /** Atomically checks the limits and appends a reservation for one job; throws when the ledger cannot write. */
   reserve(input: ReservationInput): Promise<ReservationOutcome>
-  /** Bytes billed plus unresolved reservations since `since` (ms), for one account, optionally one session hash. */
-  spent(query: { readonly account: string; readonly since: number; readonly session?: string }): Promise<number>
+  /** Bytes billed plus unresolved reservations since `since` (ms), for one account, optionally one session hash or `via`. */
+  spent(query: { readonly account: string; readonly since: number; readonly session?: string; readonly via?: string }): Promise<number>
 }
 
 // ── Time and ids ─────────────────────────────────────────────────────────

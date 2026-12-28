@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.0.0-beta.4 (2026-12-28)
+
+- **Contract:** moves to `plugin-contract` v0.0.0-beta.8, commit `e8a2dbce6b531a683e8015b1d7c0f1b91029b831`.
+- **Source daily limits:** declares `dailyLimit: { limit: 16, unit: "gib" }` beside `cost: { class: "metered" }` on both `bigquery.saved` and `bigquery.query`; `bigquery.jobs` remains free with no daily limit.
+- **Persistent UTC-day enforcement:** enforces a separate per-account, per-UTC-day byte limit for `bigquery.saved` (`saved_read`) and `bigquery.query` (`query_read`) atomically under the spend ledger lock in `$XDG_STATE_HOME/bigquery-plugin/spend.jsonl`. Limits survive restarts, reset at UTC midnight, clamp the job byte cap to what remains, and refuse with `BUDGET_EXCEEDED` before calling Google when exhausted. Adds optional `savedSource.dailyBytes` and `querySource.dailyBytes` options (16 GiB by default), applied alongside `options.budget` with the strictest remaining limit winning.
+- **Token-mode status owner:** `status` now resolves the verified `mailto:` owner via Google's `tokeninfo` endpoint for `token` accounts when the token environment variable is set, caches verified results in memory keyed by alias and token SHA-256 for 5 minutes (invalidated when the token changes), reports `needs_sign_in` when unset or empty, and stays `ready` without `owner` when `tokeninfo` fails transiently or returns unverified.
+
 ## 0.0.0-beta.3 (2026-12-27)
 
 - **Contract:** moves to `plugin-contract` v0.0.0-beta.4, commit `df67af905f984eb7d88ec2eae63bedfa25e61bc2`.

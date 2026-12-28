@@ -7,7 +7,7 @@ import { harness } from "../support/harness.js";
 
 describe("v2 manifest", () => {
   test("the package is the v2 beta release with exact host support and Google-only egress", () => {
-    expect(packageFile.version).toBe("0.0.0-beta.3");
+    expect(packageFile.version).toBe("0.0.0-beta.4");
     expect(manifest.version).toBe(2);
     expect(manifest.plugin.name).toBe("bigquery");
     expect(manifest.plugin.host).toEqual({ opencode: "2.6.7", tested: [] });
@@ -38,6 +38,9 @@ describe("v2 manifest", () => {
     expect(manifest.methods["accounts_add"]).toMatchObject({ class: "admin", effect: "ask", accounts: "none" });
     expect(manifest.methods["accounts_remove"]).toMatchObject({ class: "admin", effect: "ask", accounts: "none" });
     expect(manifest.sources.map((source) => source.id)).toEqual(["bigquery.jobs", "bigquery.saved", "bigquery.query"]);
+    expect(manifest.sources.find((source) => source.id === "bigquery.jobs")?.dailyLimit).toBeUndefined();
+    expect(manifest.sources.find((source) => source.id === "bigquery.saved")?.dailyLimit).toEqual({ limit: 16, unit: "gib" });
+    expect(manifest.sources.find((source) => source.id === "bigquery.query")?.dailyLimit).toEqual({ limit: 16, unit: "gib" });
     expect(manifest.actions.map((action) => action.id)).toEqual([
       "bigquery.write",
       "bigquery.export",

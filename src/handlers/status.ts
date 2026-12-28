@@ -13,9 +13,15 @@ import { EMPTY } from "./schemas.js";
 async function signalOf(context: HandlerContext, alias: string): Promise<{ state: AccountStatus["state"]; owner?: AccountStatus["owner"]; reason?: string }> {
   const settings = ownValue(context.options.accounts, alias);
   if (settings?.mode === "token") {
-    // A token account has no stored record: the variable's presence is all status can say without calling Google.
     const value = settings.tokenEnv !== undefined ? process.env[settings.tokenEnv] : undefined;
-    return value !== undefined && value.trim() !== "" ? { state: "ready" } : { state: "needs_sign_in" };
+    if (value === undefined || value.trim() === "") return { state: "needs_sign_in" };
+    try {
+      const identity = await context.ports.auth.identity(alias, context.signal);
+      const owner = identity.verified === false ? undefined : mailtoOwner(identity.email);
+      return { state: "ready", ...(owner !== undefined ? { owner } : {}) };
+    } catch {
+      return { state: "ready" };
+    }
   }
   try {
     const identity = await context.ports.auth.identity(alias, context.signal);

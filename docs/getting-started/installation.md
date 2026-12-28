@@ -2,15 +2,15 @@
 
 The beta plugin supports and recommends OpenCode `2.6.7` exactly; other releases start and report untested status. It has
 no runtime dependencies: `dist/index.js` is one self-contained bundle, and there is no `bq` binary to install.
-`v0.0.0-beta.3` is a beta release for OpenCode 2.6.7.
+`v0.0.0-beta.4` is a beta release for OpenCode 2.6.7.
 
 ## Install the plugin
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.3
+opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.4
 ```
 
-A release is a tag, so `#v0.0.0-beta.3` pins the version; see [Releases](https://github.com/we-the-rebel-alliance/bigquery-plugin/releases)
+A release is a tag, so `#v0.0.0-beta.4` pins the version; see [Releases](https://github.com/we-the-rebel-alliance/bigquery-plugin/releases)
 for the current tag.
 
 ## Sign in
@@ -24,7 +24,7 @@ for the current tag.
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.3",
+      "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.4",
       "options": { "accounts": { "default": { "billingProject": "my-project-1234" } } }
     }
   ]
