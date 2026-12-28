@@ -72,11 +72,11 @@ function scopeValueProblem(value: unknown, where: string): string | undefined {
 }
 
 function dynamicProfileIssue(raw: Record<string, unknown>, baseAccount: AccountOptions | undefined): string | undefined {
-  for (const key of Object.keys(raw)) {
+  for (const key of Object.getOwnPropertyNames(raw)) {
     if (!ALLOWED_DYNAMIC_FIELDS.has(key)) {
       return `at ${key}: is not allowed on a dynamically added account`;
     }
-    const value = raw[key];
+    const value = Object.hasOwn(raw, key) ? raw[key] : undefined;
     if (value === undefined) continue;
     if (key === "mode") {
       const enumIssue = enumValueProblem(value, "mode");
@@ -196,12 +196,12 @@ function parseDynamicProfile(
     throw new BigQueryError(
       "INPUT_INVALID",
       `Invalid dynamic account profile for '${alias}' ${issue}`,
-      "Pass only allowed dynamic account profile fields (mode: interactive or broker), or omit profile to use defaults.",
+      "Pass only allowed dynamic account profile fields (access, mode, scopes), or omit profile to use defaults.",
     );
   }
   const explicitMode = Object.hasOwn(source, "mode") && source["mode"] !== undefined;
-  const mode = source["mode"] === "broker" ? "broker" : "interactive";
-  const requestedAccess = source["access"];
+  const mode = Object.hasOwn(source, "mode") && source["mode"] === "broker" ? "broker" : "interactive";
+  const requestedAccess = Object.hasOwn(source, "access") ? source["access"] : undefined;
   // Omitting `access` on a dynamic profile always defaults to "read" to match `dynamicProfile.properties.access.default`.
   const level = requestedAccess === "write" && baseAccount?.level === "write" ? "write" : "read";
   const requestedScopes = Object.hasOwn(source, "scopes") && Array.isArray(source["scopes"])
@@ -225,9 +225,24 @@ function firstStaticAccount(staticAccounts: Readonly<Record<string, AccountOptio
   return firstKey === undefined ? undefined : ownValue(staticAccounts, firstKey);
 }
 
+function isZeroConfigImplicitDefault(
+  alias: string,
+  profile: Readonly<Record<string, unknown>> | undefined,
+  accountsKeyPresent: boolean,
+  staticAccounts: Readonly<Record<string, AccountOptions>>,
+): boolean {
+  return (
+    !accountsKeyPresent &&
+    Object.keys(staticAccounts).length === 0 &&
+    alias === "default" &&
+    (profile === undefined || Object.getOwnPropertyNames(profile).length === 0)
+  );
+}
+
 function applyProfilesToLiveOptions(
   profiles: readonly AccountProfile[],
   staticAccounts: Readonly<Record<string, AccountOptions>>,
+  accountsKeyPresent: boolean,
   options: Options,
 ): { readonly problems: readonly string[]; readonly invalidAliases: ReadonlySet<string> } {
   const nextAccounts: Record<string, AccountOptions> = Object.create(null);
@@ -238,6 +253,10 @@ function applyProfilesToLiveOptions(
     const staticProfile = ownValue(staticAccounts, entry.alias);
     if (staticProfile !== undefined) {
       nextAccounts[entry.alias] = staticProfile;
+      continue;
+    }
+    if (isZeroConfigImplicitDefault(entry.alias, entry.profile, accountsKeyPresent, staticAccounts)) {
+      nextAccounts[entry.alias] = markExplicitAccountMode({ mode: "interactive" }, false);
       continue;
     }
     try {
@@ -259,6 +278,7 @@ function applyProfilesToLiveOptions(
 export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts {
   const { context, options } = request;
   const host = authHost(context);
+  const accountsKeyPresent = options.accounts !== undefined;
   const staticAccounts: Record<string, AccountOptions> = options.accounts ? { ...options.accounts } : {};
   // Keep a static snapshot for the contract manager so live updates to `options.accounts` never look like static duplicates.
   const staticOptions: Record<string, unknown> = {
@@ -272,6 +292,8 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
     let settings: AccountOptions;
     if (staticSettings !== undefined) {
       settings = staticSettings;
+    } else if (isZeroConfigImplicitDefault(account.alias, account.profile, accountsKeyPresent, staticAccounts)) {
+      settings = markExplicitAccountMode({ mode: "interactive" }, false);
     } else {
       try {
         settings = parseDynamicProfile(account.alias, account.profile, firstStaticAccount(staticAccounts));
@@ -349,7 +371,7 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
         const applied =
           manager === undefined
             ? { problems: [] as readonly string[], invalidAliases: new Set<string>() }
-            : applyProfilesToLiveOptions(manager.profiles(), staticAccounts, options);
+            : applyProfilesToLiveOptions(manager.profiles(), staticAccounts, accountsKeyPresent, options);
         invalidDynamicAliases = applied.invalidAliases;
         setProblems([...reg.problems, ...applied.problems]);
         request.onAccountsChanged?.();
@@ -376,7 +398,7 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
           throw managerError(result);
         }
         if (disposed) return strictAddOutput({ ...result.value, problems: [...result.value.problems] });
-        const applied = applyProfilesToLiveOptions(manager.profiles(), staticAccounts, options);
+        const applied = applyProfilesToLiveOptions(manager.profiles(), staticAccounts, accountsKeyPresent, options);
         invalidDynamicAliases = applied.invalidAliases;
         setProblems([...result.value.problems, ...applied.problems]);
         request.onAccountsChanged?.();
@@ -406,7 +428,7 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
           await request.onAccountRemoved?.(result.value.alias, snapshot);
         } finally {
           if (!disposed) {
-            const applied = applyProfilesToLiveOptions(manager.profiles(), staticAccounts, options);
+            const applied = applyProfilesToLiveOptions(manager.profiles(), staticAccounts, accountsKeyPresent, options);
             invalidDynamicAliases = applied.invalidAliases;
             setProblems([...result.value.problems, ...applied.problems]);
             request.onAccountsChanged?.();

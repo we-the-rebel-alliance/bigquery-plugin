@@ -6,15 +6,17 @@ import {
   BROKER_RATE_LIMITED_NEXT,
   BROKER_REFRESH_MARGIN_MS,
   hasHostBroker,
+  isBrokerNotConfigured,
   isBrokerRateLimited,
 } from "../../src/auth/broker.js";
 import { signInForm } from "../../src/auth/form.js";
 import { createAuthPort, integrationMethod } from "../../src/auth/index.js";
 import { createHandlers } from "../../src/handlers/index.js";
+import { revokeHandler } from "../../src/handlers/revoke.js";
 import { createStatus } from "../../src/handlers/status.js";
 import { manifest, version } from "../../src/manifest.js";
 import { accountsOf, effectiveAccountMode, loadOptions } from "../../src/options.js";
-import { createHttp } from "../../src/provider/http.js";
+import { createHttp, withRequestSession } from "../../src/provider/http.js";
 import { createProvider } from "../../src/provider/index.js";
 import { resolveOwner } from "../../src/sources/owner.js";
 import { testCall } from "../support/harness.js";
@@ -522,5 +524,66 @@ describe("connector-token broker lifecycle and dynamic account policy", () => {
     // Without host broker, unconfigured accounts default to interactive.
     const stock = loadOptions({});
     expect(accountsOf(stock, {})["default"]?.mode).toBe("interactive");
+  });
+
+  test("preserves zero-config default sign-in options while failing closed for explicit empty accounts map", async () => {
+    const fakeZero = fakeAccountsContext(memoryStorage());
+    const zeroOptions = loadOptions({});
+    const zeroController = createPluginAccounts({ context: fakeZero.context, options: zeroOptions, fetch: globalThis.fetch });
+    await zeroController.sync();
+    expect(zeroOptions.accounts?.["default"]?.level).toBeUndefined();
+    const zeroForm = signInForm("default", undefined, {}, [], zeroOptions.accounts?.["default"]?.level);
+    expect(zeroForm.some((field) => field.key === "confirmWrite")).toBe(true);
+    await zeroController.dispose();
+
+    const fakeEmpty = fakeAccountsContext(memoryStorage());
+    const emptyOptions = loadOptions({ accounts: {} });
+    const emptyController = createPluginAccounts({ context: fakeEmpty.context, options: emptyOptions, fetch: globalThis.fetch });
+    await emptyController.sync();
+    expect(emptyOptions.accounts?.["default"]?.level).toBe("read");
+    const emptyForm = signInForm("default", undefined, {}, [], emptyOptions.accounts?.["default"]?.level);
+    expect(emptyForm.some((field) => field.key === "confirmWrite")).toBe(false);
+    await emptyController.dispose();
+  });
+
+  test("distinguishes generic 403 from connector 404, matches colon/equals separators, forwards revoke sessionID, and isolates empty withRequestSession", async () => {
+    expect(isBrokerNotConfigured("PERMISSION_DENIED", "access denied by policy")).toBe(false);
+    expect(isBrokerNotConfigured("PERMISSION_DENIED", "bridge status: 404")).toBe(true);
+    expect(isBrokerRateLimited("UNAVAILABLE", "bridge status=429")).toBe(true);
+
+    const seenSessions: Array<string | undefined> = [];
+    const authStub = {
+      token: async (_account: string, _signal: AbortSignal, callOptions?: { sessionID?: string }) => {
+        seenSessions.push(callOptions?.sessionID);
+        return "tok";
+      },
+      identity: async (_account: string, _signal: AbortSignal, callOptions?: { sessionID?: string }) => {
+        seenSessions.push(callOptions?.sessionID);
+        return { email: "user@example.test", verified: true };
+      },
+    };
+    const handler = revokeHandler({ ports: { auth: authStub } } as never);
+    await handler.run(
+      {},
+      {
+        account: "work",
+        sessionID: "ses_revoke_1",
+        signal: new AbortController().signal,
+        plan: { method: "revoke", ownerId: "mailto:user@example.test", output: { account: "work", revoked: true } },
+      } as never,
+    );
+    expect(seenSessions).toEqual(["ses_revoke_1"]);
+
+    seenSessions.length = 0;
+    const http = createHttp({
+      auth: authStub as never,
+      fetch: async () => new Response(JSON.stringify({ ok: true }), { status: 200 }),
+    });
+    await withRequestSession("ses_outer", async () => {
+      await withRequestSession("", async () => {
+        await http.request({ account: "work", method: "GET", task: "list datasets", idempotent: true, path: "/projects/p/datasets", signal: new AbortController().signal });
+      });
+    });
+    expect(seenSessions).toEqual([undefined]);
   });
 });

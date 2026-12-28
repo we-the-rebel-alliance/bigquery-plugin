@@ -23,13 +23,13 @@ export const BROKER_NOT_CONFIGURED_MESSAGE = "Your administrator has not set up 
 export const BROKER_RATE_LIMITED_NEXT = "Rate limit reached; wait for the limit window to reset and retry.";
 
 const BROKER_RATE_LIMIT_PATTERNS = [
-  /\b(?:answered|status|http)\s*429\b/iu,
+  /\b(?:answered|status|http)\s*[:=]?\s*429\b/iu,
   /\brate\s*[- ]?limit(?:ed|\s+reached|\s+exceeded)\b/iu,
   /\bhourly host token ceiling\s+(?:reached|exceeded)\b/iu,
 ] as const;
 
 const BROKER_NOT_CONFIGURED_404_PATTERNS = [
-  /\b(?:answered|status|http)\s*404\b/iu,
+  /\b(?:answered|status|http)\s*[:=]?\s*404\b/iu,
   /\bno\s+connector\s+(?:is\s+)?configured\b/iu,
   /\bconnector\s+not\s+found\b/iu,
   /\bunknown\s+connector\b/iu,

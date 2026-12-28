@@ -223,7 +223,7 @@ const requestSessionStore = new AsyncLocalStorage<string>()
 
 /** Run a handler or source call with its `sessionID` bound so nested provider HTTP calls carry it to auth/broker caches. */
 export function withRequestSession<T>(sessionID: string, fn: () => T): T {
-  return sessionID === "" ? fn() : requestSessionStore.run(sessionID, fn)
+  return requestSessionStore.run(sessionID, fn)
 }
 
 export function createHttp(deps: HttpDeps): Http {
