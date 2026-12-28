@@ -437,6 +437,13 @@ export function integrationMethod(input: IntegrationRequest): { integrationID: s
 
   const authorize = async (answer: Record<string, unknown>) => {
     const parsed = readAnswer(answer, { configuredClient: configuredClient !== undefined });
+    if (settings.level === "read" && parsed.level === "write") {
+      throw new BigQueryError(
+        "PERMISSION_DENIED",
+        `Account '${alias}' is configured read-only, so Read and write sign-in is not allowed.`,
+        `Set accounts.${alias}.level to "write" in opencode.json if this account should change data, or choose Read.`,
+      );
+    }
     const redirect = redirectFor(parsed, redirectOption);
     const previous = parsed.form ? undefined : await previousClient(host, integrationID);
     const choice = resolveClient({ ...(configured.account ? { account: configured.account } : {}), ...(configured.plugin ? { plugin: configured.plugin } : {}), ...(parsed.form ? { form: parsed.form } : {}), ...(previous ? { previous } : {}) });
@@ -464,7 +471,7 @@ export function integrationMethod(input: IntegrationRequest): { integrationID: s
 
   return {
     integrationID,
-    method: { id: "google", type: "oauth", label: "Sign in with Google", form: signInForm(alias, configuredClient, redirectOption, settings.scopes ?? []) },
+    method: { id: "google", type: "oauth", label: "Sign in with Google", form: signInForm(alias, configuredClient, redirectOption, settings.scopes ?? [], settings.level) },
     authorize,
     refresh: (credential: HostCredential) => refreshSignIn({ alias, name, credential, state, fetch, now }),
     // Google's /revoke endpoint is project-wide (design §3.1), so per-alias revoke clears only this alias's local auth state.

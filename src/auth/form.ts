@@ -146,9 +146,25 @@ function hostFields(redirectUri: string | undefined, callbackPort: number | unde
   ]
 }
 
-function accessField(alias: string, extraScopes: readonly string[]): StringField {
+function accessField(alias: string, extraScopes: readonly string[], configuredLevel?: Level): StringField {
   const read = signInScopes("read", extraScopes)
   const write = signInScopes("write", extraScopes)
+  const readOption = {
+    value: "read",
+    label: "Read",
+    description: `Requests ${read.join(" ")}. ${DISCLOSURE.bound} ${DISCLOSURE.formSuffix}`,
+  }
+  const options =
+    configuredLevel === "read"
+      ? [readOption]
+      : [
+          readOption,
+          {
+            value: "write",
+            label: "Read and write",
+            description: `Requests the same scopes plus ${write.filter((scope) => !read.includes(scope)).join(" ")}: commits you approve can change BigQuery data.`,
+          },
+        ]
   return {
     key: "access",
     type: "string",
@@ -156,38 +172,37 @@ function accessField(alias: string, extraScopes: readonly string[]): StringField
     description: `What the plugin may do in BigQuery as ${alias}.`,
     required: true,
     default: "read",
-    options: [
-      {
-        value: "read",
-        label: "Read",
-        description: `Requests ${read.join(" ")}. ${DISCLOSURE.bound} ${DISCLOSURE.formSuffix}`,
-      },
-      {
-        value: "write",
-        label: "Read and write",
-        description: `Requests the same scopes plus ${write.filter((scope) => !read.includes(scope)).join(" ")}: commits you approve can change BigQuery data.`,
-      },
-    ],
+    options,
   }
 }
 
 /**
- * The two-level form with the disclosure and the write acknowledgment. `configured` is the account's or plugin's OAuth
- * client; `redirect` comes from the options and is the hidden fields' default.
+ * The sign-in form with the disclosure and (when write is allowed) the write acknowledgment. `configured` is the
+ * account's or plugin's OAuth client; `redirect` comes from the options and is the hidden fields' default.
  */
-export function signInForm(alias: string, configured: OAuthClient | undefined, redirect: { readonly redirectUri?: string; readonly callbackPort?: number } = {}, extraScopes: readonly string[] = []): SignInForm {
+export function signInForm(
+  alias: string,
+  configured: OAuthClient | undefined,
+  redirect: { readonly redirectUri?: string; readonly callbackPort?: number } = {},
+  extraScopes: readonly string[] = [],
+  configuredLevel?: Level,
+): SignInForm {
   return [
     ...clientFields(configured),
-    accessField(alias, extraScopes),
-    {
-      key: "confirmWrite",
-      type: "boolean",
-      title: "I understand this allows changes",
-      description: `A Read and write sign-in lets plans commit inserts, updates, deletes and other changes you approve. Google's consent screen lists the extra "Insert data into Google BigQuery" line.`,
-      required: true,
-      default: false,
-      when: [{ key: "access", op: "eq", value: "write" }],
-    },
+    accessField(alias, extraScopes, configuredLevel),
+    ...(configuredLevel === "read"
+      ? []
+      : [
+          {
+            key: "confirmWrite",
+            type: "boolean" as const,
+            title: "I understand this allows changes",
+            description: `A Read and write sign-in lets plans commit inserts, updates, deletes and other changes you approve. Google's consent screen lists the extra "Insert data into Google BigQuery" line.`,
+            required: true,
+            default: false,
+            when: [{ key: "access", op: "eq" as const, value: "write" }],
+          },
+        ]),
     ...hostFields(redirect.redirectUri, redirect.callbackPort),
   ]
 }

@@ -8,7 +8,8 @@ import {
   hasHostBroker,
   isBrokerRateLimited,
 } from "../../src/auth/broker.js";
-import { createAuthPort } from "../../src/auth/index.js";
+import { signInForm } from "../../src/auth/form.js";
+import { createAuthPort, integrationMethod } from "../../src/auth/index.js";
 import { createHandlers } from "../../src/handlers/index.js";
 import { manifest, version } from "../../src/manifest.js";
 import { accountsOf, effectiveAccountMode, loadOptions } from "../../src/options.js";
@@ -339,9 +340,25 @@ describe("connector-token broker lifecycle and dynamic account policy", () => {
     await controller.sync();
     // Adding an account with omitted access/scopes must inherit the first account's read-only ceiling and fences.
     const addedMinimal = await controller.add({ alias: "reader2", profile: {} });
-    expect(dynamicOptions.accounts?.[addedMinimal.alias]?.level).toBe("read");
-    expect(dynamicOptions.accounts?.[addedMinimal.alias]?.datasets).toEqual({ allow: ["alpha.sales"] });
-    expect(dynamicOptions.accounts?.[addedMinimal.alias]?.scopes).toBeUndefined();
+    const reader2Settings = dynamicOptions.accounts?.[addedMinimal.alias]!;
+    expect(reader2Settings.level).toBe("read");
+    expect(reader2Settings.datasets).toEqual({ allow: ["alpha.sales"] });
+    expect(reader2Settings.scopes).toBeUndefined();
+    const reader2Form = signInForm("reader2", undefined, {}, [], reader2Settings.level);
+    const reader2Access = reader2Form.find((field) => field.key === "access");
+    expect(reader2Access && "options" in reader2Access ? reader2Access.options?.map((option) => option.value) : []).toEqual(["read"]);
+    expect(reader2Form.some((field) => field.key === "confirmWrite")).toBe(false);
+    const reader2Method = integrationMethod({
+      options: dynamicOptions,
+      alias: "reader2",
+      settings: reader2Settings,
+      host: { get: async () => undefined, set: async () => undefined, active: async () => undefined, resolve: async () => undefined } as never,
+      fetch: routedFetch,
+      now: () => nowMs,
+      stateDir: "/tmp/bigquery-broker-policy-test",
+    });
+    const authorizeFn = reader2Method.authorize as (answer: Record<string, unknown>) => Promise<unknown>;
+    await expect(authorizeFn({ access: "write", confirmWrite: true })).rejects.toMatchObject({ code: "PERMISSION_DENIED" });
     await controller.remove({ alias: "reader2" });
 
     const forbiddenProfiles: ReadonlyArray<Record<string, unknown>> = [
