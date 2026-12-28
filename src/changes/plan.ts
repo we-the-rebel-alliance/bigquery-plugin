@@ -19,6 +19,7 @@ import { sessionHash } from "../guards/session.js";
 import type { AccountSettings } from "../guards/settings.js";
 import type { HandlerContext } from "../handlers/context.js";
 import { parseBytes } from "../options.js";
+import { currentMailtoOwnerId } from "../sources/owner.js";
 import { boundSentence, effectLabels } from "./bounds.js";
 import { exportUris, previewGrants } from "./preview.js";
 import { referenceTargets, referenceVersions } from "./references.js";
@@ -426,7 +427,16 @@ function planCost(statement: PlannedStatement, prepared: PreparedRead, options: 
 /** One change's plan: the preview, the committing method and the statement the commit re-checks. */
 export async function planChange(category: Category, input: PlanInput, context: HandlerContext): Promise<Record<string, unknown>> {
   const { prepared, script, statement, output } = await classifyAndPreview(input, context, category);
-  const change: PlannedChange = { category, account: context.account, sessionID: context.sessionID, statement, ...(output.reason !== undefined ? { reason: String(output.reason) } : {}), ...(script === undefined ? {} : { script: { statements: script } }) };
+  const ownerId = await currentMailtoOwnerId(context.ports.auth, context.account, context.signal);
+  const change: PlannedChange = {
+    category,
+    account: context.account,
+    ...(ownerId === undefined ? {} : { ownerId }),
+    sessionID: context.sessionID,
+    statement,
+    ...(output.reason !== undefined ? { reason: String(output.reason) } : {}),
+    ...(script === undefined ? {} : { script: { statements: script } }),
+  };
   const cost = planCost(statement, prepared, context.options);
   const changes: string[] = [];
   if (cost.kind === "unknown" && typeof cost.note === "string") changes.push(cost.note);
@@ -452,7 +462,8 @@ export async function planQuery(input: PlanInput, context: HandlerContext): Prom
   if (context.options.uncappedReads === "refuse") {
     throw new BigQueryError("CAP_NOT_ENFORCEABLE", "This account refuses reads the byte cap cannot bound", "Narrow the query to native tables without row access policies, or ask the person to set uncappedReads to ask.");
   }
-  const query: PlannedRead = { account: context.account, sessionID: context.sessionID, statement };
+  const ownerId = await currentMailtoOwnerId(context.ports.auth, context.account, context.signal);
+  const query: PlannedRead = { account: context.account, ...(ownerId === undefined ? {} : { ownerId }), sessionID: context.sessionID, statement };
   const cost = planCost(statement, prepared, context.options);
   const changes: string[] = [];
   if (cost.kind === "unknown" && typeof cost.note === "string") changes.push(cost.note);

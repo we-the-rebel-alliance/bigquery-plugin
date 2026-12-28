@@ -27,7 +27,26 @@ import { idTokenIdentity } from "./id-token.js";
 import { type DpopKey, readKey, stateDirOf, writeKey } from "./keys.js";
 import { checkClientRedirect } from "./redirect.js";
 import { canUseBigQuery } from "./scopes.js";
-import { type AuthHost, type AuthState, activeCredential, answerKey, attachHost, authState, type CachedToken, forgetAlias, type HostConnection, type HostCredential, reportNeedsSignIn } from "./state.js";
+import {
+  type AuthHost,
+  type AuthState,
+  activeCredential,
+  answerKey,
+  attachHost,
+  authState,
+  bumpRevokeGeneration,
+  bumpSignInGeneration,
+  type CachedToken,
+  confirmPersistedKeyId,
+  forgetAlias,
+  type HostConnection,
+  type HostCredential,
+  hasConnRevocationMarker,
+  isCredentialRevoked,
+  markKeyRevoked,
+  recordPendingSignInKey,
+  reportNeedsSignIn,
+} from "./state.js";
 
 export interface AuthDeps {
   readonly options: Options;
@@ -120,7 +139,11 @@ class BigQueryAuth implements AuthPort {
     const host = this.state.host;
     if (!host) return undefined;
     const active = await activeCredential(host, integrationIdFor(alias));
-    return active ? readSignIn(active.credential.metadata)?.record.binding : undefined;
+    if (!active) return undefined;
+    const stored = readSignIn(active.credential.metadata);
+    const connectionId = typeof active.connection.id === "string" && active.connection.id !== "" ? active.connection.id : undefined;
+    if (isCredentialRevoked(this.state, alias, stored?.record.keyId, connectionId, { confirmOnPending: true })) return undefined;
+    return stored?.record.binding;
   }
 
   // ── Interactive ────────────────────────────────────────────────────────
@@ -148,6 +171,9 @@ class BigQueryAuth implements AuthPort {
   private async refreshOnce(alias: string, stored: StoredSignIn, credential: HostCredential, key: DpopKey, connection: HostConnection, signal: AbortSignal): Promise<CachedToken> {
     const record = stored.record;
     const keyId = record.keyId;
+    const connectionId = typeof connection.id === "string" && connection.id !== "" ? connection.id : undefined;
+    const revokeGen = this.state.revokeGeneration.get(alias) ?? 0;
+    const signInGen = this.state.signInGeneration.get(alias) ?? 0;
     const id = answerKey(alias, keyId);
     const existing = this.state.inflight.get(id);
     if (existing) return existing;
@@ -156,6 +182,7 @@ class BigQueryAuth implements AuthPort {
       if (!refreshToken) {
         throw new BigQueryError("AUTH_REQUIRED", UNAVAILABLE_SIGN_IN(alias), `Run /connect and choose ${this.name(alias)} to sign in again.`);
       }
+      let staleRevoked = false;
       try {
         const answer = await refreshAccessToken({
           refreshToken,
@@ -166,6 +193,14 @@ class BigQueryAuth implements AuthPort {
           now: this.now,
           signal,
         });
+        if (
+          (this.state.revokeGeneration.get(alias) ?? 0) !== revokeGen ||
+          (this.state.signInGeneration.get(alias) ?? 0) !== signInGen ||
+          isCredentialRevoked(this.state, alias, keyId, connectionId, { confirmOnPending: true })
+        ) {
+          staleRevoked = true;
+          throw new BigQueryError("AUTH_REQUIRED", `The Google sign-in for ${alias} has been revoked`, `Run /connect and choose ${this.name(alias)} to sign in again.`);
+        }
         if (answer.nonce !== undefined) this.state.nonces.set(keyId, answer.nonce);
         if (answer.tokens.refresh) this.state.rotated.set(id, answer.tokens.refresh);
         // Google's answer, even when it lists no scope: an empty list is a real answer, and cannot carry the marker.
@@ -176,18 +211,21 @@ class BigQueryAuth implements AuthPort {
         this.state.tokens.set(alias, refreshed);
         return refreshed;
       } catch (error) {
-        // A failed refresh leaves no confirmed answer: level() must refresh again or refuse, never repeat the last
-        // successful scope list as if it were current.
-        this.state.tokens.delete(alias);
+        // A failed refresh leaves no confirmed answer for this keyId without evicting a newer sign-in's cached token.
+        if (this.state.tokens.get(alias)?.keyId === keyId) this.state.tokens.delete(alias);
         this.state.refreshed.delete(id);
-        if (error instanceof BigQueryError && error.code === "AUTH_REQUIRED") {
+        const superseded =
+          staleRevoked ||
+          (this.state.revokeGeneration.get(alias) ?? 0) !== revokeGen ||
+          (this.state.signInGeneration.get(alias) ?? 0) !== signInGen;
+        if (!superseded && error instanceof BigQueryError && error.code === "AUTH_REQUIRED") {
           const host = this.state.host;
           if (host) await reportNeedsSignIn(host, integrationIdFor(alias), connection, error.detail);
         }
         throw error;
       }
     })().finally(() => {
-      this.state.inflight.delete(id);
+      if (this.state.inflight.get(id) === running) this.state.inflight.delete(id);
     });
     this.state.inflight.set(id, running);
     return running;
@@ -210,6 +248,11 @@ class BigQueryAuth implements AuthPort {
     const found = await activeCredential(host, integrationIdFor(alias));
     if (!found) {
       throw new BigQueryError("AUTH_REQUIRED", UNAVAILABLE_SIGN_IN(alias), `Run /connect and choose ${this.name(alias)}, or opencode auth login ${integrationIdFor(alias)}.`);
+    }
+    const stored = readSignIn(found.credential.metadata);
+    const connectionId = typeof found.connection.id === "string" && found.connection.id !== "" ? found.connection.id : undefined;
+    if (isCredentialRevoked(this.state, alias, stored?.record.keyId, connectionId, { confirmOnPending: true })) {
+      throw new BigQueryError("AUTH_REQUIRED", `The Google sign-in for ${alias} has been revoked`, `Run /connect and choose ${this.name(alias)} to sign in again.`);
     }
     stopped(signal);
     return found;
@@ -298,6 +341,8 @@ export interface IntegrationRequest {
   readonly fetch: typeof globalThis.fetch;
   readonly now: () => number;
   readonly stateDir?: string;
+  readonly onSignedIn?: (alias: string, keyId: string) => void;
+  readonly onRevoked?: (alias: string) => void;
 }
 
 /** The method registration `registerAccounts` passes to `ctx.integration.transform`. */
@@ -328,7 +373,15 @@ export function integrationMethod(input: IntegrationRequest): { integrationID: s
       instructions: authorization.instructions,
       expiresAt: authorization.expiresAt,
       mode: "auto" as const,
-      callback: authorization.callback.then((result) => completeSignIn({ alias, level: parsed.level, client: choice, result, state, now, extraScopes: settings.scopes ?? [], previousKeyId: previousRecord?.record.keyId })),
+      callback: authorization.callback.then((result) => {
+        const credential = completeSignIn({ alias, level: parsed.level, client: choice, result, state, now, extraScopes: settings.scopes ?? [], previousKeyId: previousRecord?.record.keyId });
+        try {
+          input.onSignedIn?.(alias, result.key.keyId);
+        } catch {
+          // An observer must never reject a sign-in that already completed.
+        }
+        return credential;
+      }),
     };
   };
 
@@ -339,27 +392,111 @@ export function integrationMethod(input: IntegrationRequest): { integrationID: s
     refresh: (credential: HostCredential) => refreshSignIn({ alias, name, credential, state, fetch, now }),
     // Google's /revoke endpoint is project-wide (design §3.1), so per-alias revoke clears only this alias's local auth state.
     revoke: async () => {
+      const signInGen = state.signInGeneration.get(alias) ?? 0;
+      bumpRevokeGeneration(state, alias);
       forgetAlias(state, alias);
+      const connection = await host.active(integrationID).catch(() => undefined);
+      if (connection) {
+        const credential = await host.resolve(connection).catch(() => undefined);
+        const stored = credential ? readSignIn(credential.metadata) : undefined;
+        const marker =
+          stored?.record.keyId ?? (typeof connection.id === "string" && connection.id !== "" ? `conn:${connection.id}` : undefined);
+        const signInChanged = (state.signInGeneration.get(alias) ?? 0) !== signInGen;
+        if (marker !== undefined) {
+          // Only mark markers that definitely existed before this revoke began, even after confirmation clears pendingSignInKeys.
+          const markerSignInGen = marker.startsWith("conn:")
+            ? Number.POSITIVE_INFINITY
+            : (state.keySignInGen.get(answerKey(alias, marker)) ?? 0);
+          const issuedAfterStart = marker.startsWith("conn:") || markerSignInGen > signInGen || Boolean(state.pendingSignInKeys.get(alias)?.has(marker));
+          if (!signInChanged || !issuedAfterStart) {
+            markKeyRevoked(state, alias, marker, { bumpGeneration: false });
+          }
+        }
+      }
+      if ((state.signInGeneration.get(alias) ?? 0) !== signInGen) return;
+      try {
+        input.onRevoked?.(alias);
+      } catch {
+        // An observer must never reject revoke.
+      }
     },
     label: (credential: HostCredential) => readSignIn(credential.metadata)?.record.email ?? alias,
   };
 }
 
-/** Clear cached per-alias auth state and mark only that alias's interactive host connection as needing sign-in. */
-export async function revokeAliasAuth(context: AuthContext, options: Options, stateDir: string, alias: string): Promise<void> {
-  forgetAlias(authState(options, stateDir), alias);
+/** Snapshot of the active interactive connection captured before a destructive operation removes or reloads it. */
+export interface RevokeSnapshot {
+  readonly integrationID: string;
+  readonly connection: HostConnection;
+  readonly marker?: string;
+}
+
+/** Capture the active credential marker for an interactive alias (before `manager.remove` reloads the integration). */
+export async function captureRevokeSnapshot(context: AuthContext, options: Options, alias: string): Promise<RevokeSnapshot | undefined> {
   const settings = ownValue(accountsOf(options), alias);
-  if (settings?.mode !== "interactive") return;
+  if (settings !== undefined && settings.mode !== "interactive") return undefined;
   const integrationID = integrationIdFor(alias);
   const connection = await context.integration.connection.active(integrationID).catch(() => undefined);
-  if (!connection || !context.integration.connection.status) return;
+  if (!connection) return undefined;
+  const credential = await context.integration.connection.resolve(connection).catch(() => undefined);
+  const stored = credential ? readSignIn(credential.metadata) : undefined;
+  const marker = stored?.record.keyId ?? (typeof connection.id === "string" && connection.id !== "" ? `conn:${connection.id}` : undefined);
+  return { integrationID, connection, ...(marker === undefined ? {} : { marker }) };
+}
+
+/** Clear cached per-alias auth state and mark only that alias's interactive host connection as needing sign-in. */
+export async function revokeAliasAuth(context: AuthContext, options: Options, stateDir: string, alias: string, preCaptured?: RevokeSnapshot): Promise<void> {
+  const state = authState(options, stateDir);
+  const signInGen = state.signInGeneration.get(alias) ?? 0;
+  bumpRevokeGeneration(state, alias);
+  forgetAlias(state, alias);
+  const settings = ownValue(accountsOf(options), alias);
+  if (settings !== undefined && settings.mode !== "interactive") return;
+  const snapshot = preCaptured ?? (await captureRevokeSnapshot(context, options, alias));
+  if (!snapshot) return;
+  const signInChanged = preCaptured === undefined && (state.signInGeneration.get(alias) ?? 0) !== signInGen;
+  if (snapshot.marker !== undefined) {
+    const markerSignInGen = snapshot.marker.startsWith("conn:")
+      ? Number.POSITIVE_INFINITY
+      : (state.keySignInGen.get(answerKey(alias, snapshot.marker)) ?? 0);
+    const issuedAfterStart = snapshot.marker.startsWith("conn:") || markerSignInGen > signInGen || Boolean(state.pendingSignInKeys.get(alias)?.has(snapshot.marker));
+    if (!signInChanged || !issuedAfterStart) {
+      markKeyRevoked(state, alias, snapshot.marker, { bumpGeneration: false });
+    }
+  }
+  if (signInChanged || !context.integration.connection.status) return;
   await context.integration.connection
     .status({
-      integrationID,
-      connection,
+      integrationID: snapshot.integrationID,
+      connection: snapshot.connection,
       status: { status: "needs_auth", message: `BigQuery sign-in revoked for ${alias}. Sign in again.` },
     })
     .catch(() => undefined);
+}
+
+/** Check whether the host has persisted the given sign-in `keyId` for `alias` (without calling Google). */
+export async function hasPersistedSignIn(
+  context: AuthContext,
+  options: Options,
+  stateDir: string,
+  alias: string,
+  keyId: string,
+  isCurrent?: () => boolean,
+  expectedRevokeGen?: number,
+): Promise<boolean> {
+  const state = authState(options, stateDir);
+  const revokeGen = expectedRevokeGen ?? (state.revokeGeneration.get(alias) ?? 0);
+  if ((state.revokeGeneration.get(alias) ?? 0) !== revokeGen) return false;
+  const integrationID = integrationIdFor(alias);
+  const found = await activeCredential(authHost(context), integrationID);
+  if (!found) return false;
+  if (readSignIn(found.credential.metadata)?.record.keyId !== keyId) return false;
+  if ((state.revokeGeneration.get(alias) ?? 0) !== revokeGen) return false;
+  if (isCurrent !== undefined && !isCurrent()) return false;
+  if (state.revokedKeys.get(alias)?.has(keyId)) return false;
+  if (hasConnRevocationMarker(state, alias) && !state.pendingSignInKeys.get(alias)?.has(keyId)) return false;
+  confirmPersistedKeyId(state, alias, keyId);
+  return true;
 }
 
 /** Builds the credential a completed sign-in leaves in OpenCode's store. Access tokens stay in memory: `access` is empty. */
@@ -368,6 +505,8 @@ function completeSignIn(input: { readonly alias: string; readonly level: Level; 
   if (input.result.nonce !== undefined) input.state.nonces.set(input.result.key.keyId, input.result.nonce);
   if (input.previousKeyId && input.previousKeyId !== input.result.key.keyId) input.state.nonces.delete(input.previousKeyId);
   forgetAlias(input.state, input.alias);
+  bumpSignInGeneration(input.state, input.alias, input.result.key.keyId);
+  recordPendingSignInKey(input.state, input.alias, input.result.key.keyId);
   const identity = input.result.tokens.idToken ? idTokenIdentity(input.result.tokens.idToken, { clientId: input.client.client.clientId, now: input.now() }) : undefined;
   const record: SignInRecord = {
     version: 1,
@@ -393,9 +532,23 @@ function completeSignIn(input: { readonly alias: string; readonly level: Level; 
 
 /** The host's refresh callback: a DPoP refresh from the credential itself, with the client and key it stored. */
 async function refreshSignIn(input: { readonly alias: string; readonly name: string; readonly credential: HostCredential; readonly state: AuthState; readonly fetch: typeof globalThis.fetch; readonly now: () => number }): Promise<HostCredential> {
+  const revokeGen = input.state.revokeGeneration.get(input.alias) ?? 0;
+  const signInGen = input.state.signInGeneration.get(input.alias) ?? 0;
   const stored = readSignIn(input.credential.metadata);
   if (!stored) {
     throw new BigQueryError("AUTH_REQUIRED", `The stored Google sign-in for ${input.alias} has no sign-in record`, `Run /connect and choose ${input.name} to sign in again.`);
+  }
+  const activeConn = await input.state.host?.active(integrationIdFor(input.alias)).catch(() => undefined);
+  if ((input.state.revokeGeneration.get(input.alias) ?? 0) !== revokeGen || (input.state.signInGeneration.get(input.alias) ?? 0) !== signInGen) {
+    throw new BigQueryError("AUTH_REQUIRED", `The Google sign-in for ${input.alias} has been revoked`, `Run /connect and choose ${input.name} to sign in again.`);
+  }
+  const connectionId = typeof activeConn?.id === "string" && activeConn.id !== "" ? activeConn.id : undefined;
+  const revokedWithoutConn =
+    connectionId === undefined &&
+    hasConnRevocationMarker(input.state, input.alias) &&
+    !input.state.pendingSignInKeys.get(input.alias)?.has(stored.record.keyId);
+  if (revokedWithoutConn || isCredentialRevoked(input.state, input.alias, stored.record.keyId, connectionId)) {
+    throw new BigQueryError("AUTH_REQUIRED", `The Google sign-in for ${input.alias} has been revoked`, `Run /connect and choose ${input.name} to sign in again.`);
   }
   const key = readKey(input.state.stateDir, input.alias, stored.record.keyId);
   if (!key) {
@@ -417,10 +570,24 @@ async function refreshSignIn(input: { readonly alias: string; readonly name: str
       now: input.now,
     });
   } catch (error) {
-    // A failed refresh leaves no confirmed answer, here as on the port's path.
-    input.state.tokens.delete(input.alias);
+    // A failed refresh leaves no confirmed answer for this keyId without evicting a newer sign-in's cached token.
+    if (input.state.tokens.get(input.alias)?.keyId === stored.record.keyId) input.state.tokens.delete(input.alias);
     input.state.refreshed.delete(id);
     throw error;
+  }
+  const postRevokedWithoutConn =
+    connectionId === undefined &&
+    hasConnRevocationMarker(input.state, input.alias) &&
+    !input.state.pendingSignInKeys.get(input.alias)?.has(stored.record.keyId);
+  if (
+    (input.state.revokeGeneration.get(input.alias) ?? 0) !== revokeGen ||
+    (input.state.signInGeneration.get(input.alias) ?? 0) !== signInGen ||
+    postRevokedWithoutConn ||
+    isCredentialRevoked(input.state, input.alias, stored.record.keyId, connectionId)
+  ) {
+    if (input.state.tokens.get(input.alias)?.keyId === stored.record.keyId) input.state.tokens.delete(input.alias);
+    input.state.refreshed.delete(id);
+    throw new BigQueryError("AUTH_REQUIRED", `The Google sign-in for ${input.alias} has been revoked`, `Run /connect and choose ${input.name} to sign in again.`);
   }
   if (answer.nonce !== undefined) input.state.nonces.set(stored.record.keyId, answer.nonce);
   if (answer.tokens.refresh) input.state.rotated.set(id, answer.tokens.refresh);

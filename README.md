@@ -63,8 +63,8 @@ side by side.
   (`gws-plugin` holds that) or the rest of Google Cloud; or a BigQuery client for other software to import. This
   repository is BigQuery's methods for OpenCode alone.
 - **Publishes:** a GitHub Release for each beta tag with the packed plugin tarball (manifest capabilities
-  version 2, on plugin-contract v0.0.0-beta.3), its conformance report and `SHA256SUMS`; nothing to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.3, at commit `adf52f959f68bab604d8a28c457f7d60a1517986`; OpenCode's `@opencode/plugin`
+  version 2, on plugin-contract v0.0.0-beta.4), its conformance report and `SHA256SUMS`; nothing to npm.
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.4, at commit `df67af905f984eb7d88ec2eae63bedfa25e61bc2`; OpenCode's `@opencode/plugin`
   2.6.7 host API, with OpenCode 2.6.7 the supported beta target, `tested` empty, and
   other versions starting and reporting untested status, refusing only when a required API is missing; and Google's
   BigQuery REST API v2 with OAuth 2.0, which carry no version pin.
@@ -75,7 +75,7 @@ side by side.
 
 Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
 Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
-[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta.3/docs/reference/presentation.md).
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.0.0-beta.4/docs/reference/presentation.md).
 The host chooses an available account method and verifies the selected account after approval.
 Show only the scopes the current connection requests, then the scopes the provider actually grants.
 
@@ -100,10 +100,10 @@ Show only the scopes the current connection requests, then the scopes the provid
 
 ```sh
 # 1. Install (OpenCode 2.6.7 supported beta target)
-opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.2
+opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.3
 
 # 2. Name the billing project in opencode.json
-#    { "plugins": [ { "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.2",
+#    { "plugins": [ { "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.3",
 #                     "options": { "accounts": { "default": { "billingProject": "my-project-1234" } } } } ] }
 
 # 3. Start OpenCode, sign in, then ask
@@ -145,10 +145,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full loop, and [AGENTS.md](AGENTS
 
 ## Release
 
-`v0.0.0-beta.2` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
+`v0.0.0-beta.3` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
 `.github/workflows/release.yml`: it checks that the tag is on `master` and is `v` followed by the version in
 `package.json`, and publishes a GitHub Release with the packed tarball, the conformance report and `SHA256SUMS`.
-Releases are not published to npm; a consumer pins the tag, as `github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.2`
+Releases are not published to npm; a consumer pins the tag, as `github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.3`
 does.
 
 ## Licence
@@ -168,6 +168,8 @@ The plugin's declared surface, generated from the manifest.
 |---|---|---|---|
 | `status` | read | none | none |
 | `accounts_list` | read | none | none |
+| `accounts_add` | admin | none | none |
+| `accounts_remove` | admin | none | none |
 | `probe` | read | optional | none |
 | `list` | read | optional | `bigquery.projects.list`, `bigquery.datasets.list`, `bigquery.tables.list`, `bigquery.routines.list`, `bigquery.tables.get` |
 | `table` | read | optional | `bigquery.tables.get`, `bigquery.tabledata.list`, `bigquery.rowAccessPolicies.list`, `bigquery.jobs.query` |

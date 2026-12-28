@@ -30,6 +30,7 @@
 import { canonicalScope, decodeBoundCursor, encodeBoundCursor, MAX_CURSOR_LENGTH, type Scope } from "@we-the-rebel-alliance/plugin-contract/cursor"
 import { NAME } from "../constants.js"
 import { sourceError } from "./errors.js"
+import { isOwnerHash } from "./owner.js"
 
 /**
  * A held location: its name (lower case), its frontier, its floor, 1 while a read catches it up (else 0), and, when it
@@ -55,6 +56,8 @@ export interface CursorState {
   h?: string
   /** 1 once this read answered its gap. */
   g?: 1
+  /** Short SHA-256 digest of the account owner id (`owner.id`) that produced this cursor. */
+  o?: string
 }
 
 /** The cursor's binding: this plugin, the source, the account and the scope the person confirmed. */
@@ -135,6 +138,10 @@ export function decodeState(binding: Binding, cursor: string): Decoded {
       state.h = raw["h"]
     }
     if (raw["g"] === 1) state.g = 1
+  }
+  if (raw["o"] !== undefined) {
+    if (!isOwnerHash(raw["o"])) return { ok: false, what: "The cursor's owner binding is not one this plugin wrote." }
+    state.o = raw["o"]
   }
   return { ok: true, state }
 }

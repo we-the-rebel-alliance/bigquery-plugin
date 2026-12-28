@@ -46,7 +46,7 @@ interface Recorded {
  * A minimal real host: the built entry as the plugin, wrapped so its tool and command registrations are recorded, one
  * session, and one prompt to activate it. Everything else is the host's own context.
  */
-async function createHost() {
+async function createHost(options?: Record<string, unknown>) {
   if (!existsSync(ENTRY)) throw new Error("dist/index.js is missing: run `npm run bundle` before the host test");
   const { default: plugin } = (await import(pathToFileURL(ENTRY).href)) as { default: { id: string; setup: (context: unknown) => unknown } };
   const recorded: Recorded = { tools: [], commands: [], namespace: "" };
@@ -110,6 +110,7 @@ async function createHost() {
       });
       const proxy = new Proxy(real, {
         get(target, property) {
+          if (property === "options" && options !== undefined) return options;
           if (property === "tool") return tool;
           if (property === "command") return command;
           return Reflect.get(target, property);
@@ -158,24 +159,39 @@ function skillDirectories(): string[] {
 }
 
 describe("the built plugin on the real 2.6.7 host", () => {
-  test("every skills/<id>/SKILL.md id is registered after load", async () => {
+  test("skills stay quiet when no account is connected and register once connected", async () => {
     const expected = skillDirectories();
     expect(expected.length).toBeGreaterThan(0);
     // The project directory is an empty temp dir: OpenCode's own `<project>/skills` discovery cannot supply these ids,
     // so a pass can only come from `registerSkills` (the path assertion below also puts them inside the package).
     expect(existsSync(join(work, "skills"))).toBe(false);
-    const { host } = await createHost();
+    const quiet = await createHost();
     try {
-      const found = await untilSkills(host, expected);
+      const answer = (await quiet.host.skill.list({ location: { directory: work } })) as { data: HostSkill[] };
+      for (const id of expected) {
+        expect(answer.data.find((skill) => skill.id === id), `skill ${id} should stay quiet without a connected account`).toBeUndefined();
+      }
+      // Even while skills are quiet, the default integration with its OAuth method is registered.
+      const integrations = (await quiet.host.integration.list({ location: { directory: work } })) as { data: { id: string; methods: { type: string }[] }[] };
+      const own = integrations.data.find((integration) => integration.id === "bigquery");
+      expect(own).toBeDefined();
+      expect(own?.methods.some((method) => method.type === "oauth")).toBe(true);
+    } finally {
+      await quiet.host.close();
+    }
+
+    const tokenEnv = "BIGQUERY_HOST_TEST_TOKEN";
+    const previous = process.env[tokenEnv];
+    process.env[tokenEnv] = "synthetic-host-token";
+    const connected = await createHost({ accounts: { work: { mode: "token", tokenEnv, billingProject: "alpha-analytics" } } });
+    try {
+      const found = await untilSkills(connected.host, expected);
       for (const id of expected) {
         const skill = found.get(id);
         expect(skill, `the host lists no skill ${id}`).toBeDefined();
-        // Ours, not another package's skill of the same id: the path is this package's file, and it is filled in.
         expect(skill!.path).toBe(join(SKILLS, id, "SKILL.md"));
         expect(skill?.content ?? "").not.toBe("");
         expect(readFileSync(join(SKILLS, id, "SKILL.md"), "utf8")).toContain((skill?.content ?? "").trim().split("\n")[0] ?? "");
-        // The description the host registered is exactly the YAML frontmatter's text, never a block marker: a real YAML
-        // parser reads the file, so the expectation does not come from the plugin's own parser.
         const front = yamlFrontMatter(id);
         expect(typeof front.description).toBe("string");
         const expectedDescription = String(front.description);
@@ -185,12 +201,17 @@ describe("the built plugin on the real 2.6.7 host", () => {
         expect(skill?.name).toBe(String(front.name));
       }
     } finally {
-      await host.close();
+      await connected.host.close();
+      if (previous === undefined) delete process.env[tokenEnv];
+      else process.env[tokenEnv] = previous;
     }
   }, 120_000);
 
-  test("parity: every method is a tool, both skills load, no old command or custom agent remains, and status answers", async () => {
-    const { host, session, recorded } = await createHost();
+  test("parity: every method is a tool, both skills load when connected, no old command or custom agent remains, and status answers", async () => {
+    const tokenEnv = "BIGQUERY_PARITY_TEST_TOKEN";
+    const previous = process.env[tokenEnv];
+    process.env[tokenEnv] = "synthetic-parity-token";
+    const { host, session, recorded } = await createHost({ accounts: { default: { mode: "token", tokenEnv, billingProject: "alpha-analytics" } } });
     try {
       await untilSkills(host, skillDirectories());
       const methods = Object.keys(manifest.methods)
@@ -215,12 +236,6 @@ describe("the built plugin on the real 2.6.7 host", () => {
       const agents = (await host.agent.list({ location: { directory: work } })) as { data: { id: string }[] };
       expect(agents.data.filter((agent) => agent.id === "bigquery" || agent.id.startsWith("bigquery-")).map((agent) => agent.id)).toEqual([]);
 
-      // One integration for the default alias, named `bigquery`, holding an OAuth method: the sign-in parity row.
-      const integrations = (await host.integration.list({ location: { directory: work } })) as { data: { id: string; methods: { type: string }[] }[] };
-      const own = integrations.data.find((integration) => integration.id === "bigquery");
-      expect(own).toBeDefined();
-      expect(own?.methods.some((method) => method.type === "oauth")).toBe(true);
-
       // Status answers over RPC under the session, as the old status tool did.
       const answer = (await host.rpc.call({
         rpcID: "bigquery",
@@ -232,6 +247,8 @@ describe("the built plugin on the real 2.6.7 host", () => {
       expect(answer.output?.accounts?.map((account) => account.alias)).toEqual(["default"]);
     } finally {
       await host.close();
+      if (previous === undefined) delete process.env[tokenEnv];
+      else process.env[tokenEnv] = previous;
     }
   }, 120_000);
 });

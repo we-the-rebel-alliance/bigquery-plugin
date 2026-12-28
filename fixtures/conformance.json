@@ -24,7 +24,20 @@
         "other": "personal",
         "code": "CURSOR_INVALID"
       }
-    ]
+    ],
+    "isolation": {
+      "method": "events_list",
+      "first": "work",
+      "second": "personal",
+      "isolated": true
+    },
+    "ownerSwap": {
+      "method": "events_list",
+      "account": "work",
+      "previousOwner": "mailto:prev@example.test",
+      "nextOwner": "mailto:next@example.test",
+      "code": "CURSOR_INVALID"
+    }
   },
   "sources": {
     "bigquery.jobs": {
@@ -100,7 +113,7 @@
                 "hash": "sha256:f002f43d994b7598b147125742b9d86f7ec5becb3977a7a97dd8de53ba7c46d0"
               }
             ],
-            "cursor": "eyJ2IjoyLCJzIjoiam9icyIsImIiOiI4OGNmODgzN2QyOTYwNWFlIiwiZSI6MTc5NTE2NTA4MDAwMCwiZiI6MTc5NTE2NTA4MDAwMH0",
+            "cursor": "eyJ2IjoyLCJzIjoiam9icyIsImIiOiI4OGNmODgzN2QyOTYwNWFlIiwiZSI6MTc5NTE2NTA4MDAwMCwiZiI6MTc5NTE2NTA4MDAwMCwibyI6IjdlMGNjZDU1OGI4ZmExYzkifQ",
             "more": false,
             "trust": "untrusted",
             "plugin": "@we-the-rebel-alliance/bigquery-plugin",
@@ -178,7 +191,7 @@
                 "hash": "sha256:9d38a6abd4f07f9efc9cec51abef7bc11490a970ca1bfaddbbac120f80d90f54"
               }
             ],
-            "cursor": "eyJ2IjoyLCJzIjoiam9icyIsImIiOiI5Nzc0MmQ0N2E1YzUwMDJkIiwiZSI6MTc5NTE2NTA4MDAwMCwiZiI6MTc5NTE2NTA4MDAwMH0",
+            "cursor": "eyJ2IjoyLCJzIjoiam9icyIsImIiOiI5Nzc0MmQ0N2E1YzUwMDJkIiwiZSI6MTc5NTE2NTA4MDAwMCwiZiI6MTc5NTE2NTA4MDAwMCwibyI6IjUzY2IyYzYzOTYzZWY0ZjIifQ",
             "more": false,
             "trust": "untrusted",
             "plugin": "@we-the-rebel-alliance/bigquery-plugin",
@@ -189,7 +202,7 @@
           "input": {
             "source": "jobs",
             "account": "work",
-            "cursor": "eyJ2IjoyLCJzIjoiam9icyIsImIiOiI4OGNmODgzN2QyOTYwNWFlIiwiZSI6MTc5NTE2NTA4MDAwMCwiZiI6MTc5NTE2NTA4MDAwMH0"
+            "cursor": "eyJ2IjoyLCJzIjoiam9icyIsImIiOiI4OGNmODgzN2QyOTYwNWFlIiwiZSI6MTc5NTE2NTA4MDAwMCwiZiI6MTc5NTE2NTA4MDAwMCwibyI6IjdlMGNjZDU1OGI4ZmExYzkifQ"
           },
           "expect": "page",
           "answer": {
@@ -200,7 +213,7 @@
               "label": "BigQuery account work"
             },
             "events": [],
-            "cursor": "eyJ2IjoyLCJzIjoiam9icyIsImIiOiI4OGNmODgzN2QyOTYwNWFlIiwiZSI6MTc5NTE2NTA4MDAwMCwiZiI6MTc5NTE2NTA4MDAwMH0",
+            "cursor": "eyJ2IjoyLCJzIjoiam9icyIsImIiOiI4OGNmODgzN2QyOTYwNWFlIiwiZSI6MTc5NTE2NTA4MDAwMCwiZiI6MTc5NTE2NTA4MDAwMCwibyI6IjdlMGNjZDU1OGI4ZmExYzkifQ",
             "more": false,
             "trust": "untrusted",
             "plugin": "@we-the-rebel-alliance/bigquery-plugin",
@@ -211,7 +224,7 @@
           "input": {
             "source": "jobs",
             "account": "personal",
-            "cursor": "eyJ2IjoyLCJzIjoiam9icyIsImIiOiI4OGNmODgzN2QyOTYwNWFlIiwiZSI6MTc5NTE2NTA4MDAwMCwiZiI6MTc5NTE2NTA4MDAwMH0"
+            "cursor": "eyJ2IjoyLCJzIjoiam9icyIsImIiOiI4OGNmODgzN2QyOTYwNWFlIiwiZSI6MTc5NTE2NTA4MDAwMCwiZiI6MTc5NTE2NTA4MDAwMCwibyI6IjdlMGNjZDU1OGI4ZmExYzkifQ"
           },
           "expect": "CURSOR_INVALID",
           "refuses": "CURSOR_INVALID: The cursor belongs to another source, account or scope. Next step: Start again with since, or pass the cursor with the source, account and scope it was issued for."
@@ -358,7 +371,7 @@
     ],
     "status": {
       "name": "bigquery",
-      "version": "0.0.0-beta.2",
+      "version": "0.0.0-beta.3",
       "host": {
         "version": "2.6.7",
         "range": "2.6.7",

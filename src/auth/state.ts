@@ -57,6 +57,16 @@ export interface AuthState {
   readonly inflight: Map<string, Promise<CachedToken>>
   /** `DPoP-Nonce` by keyId, as Google last gave it. */
   readonly nonces: Map<string, string>
+  /** Revoked interactive credential markers by alias (`keyId`, or `conn:<id>` when no sign-in record was present). */
+  readonly revokedKeys: Map<string, Set<string>>
+  /** Monotonic per-alias generation bumped whenever a revoke starts or records a marker. */
+  readonly revokeGeneration: Map<string, number>
+  /** Freshly completed (non-revoked) interactive sign-in key IDs awaiting host persistence confirmation. */
+  readonly pendingSignInKeys: Map<string, Set<string>>
+  /** Monotonic per-alias generation bumped whenever a new interactive sign-in completes. */
+  readonly signInGeneration: Map<string, number>
+  /** Sign-in generation recorded for each `alias|keyId` when `completeSignIn` issued it (persists past pending confirmation). */
+  readonly keySignInGen: Map<string, number>
 }
 
 const states = new WeakMap<object, AuthState>()
@@ -65,7 +75,19 @@ const states = new WeakMap<object, AuthState>()
 export function authState(options: object, stateDir: string = stateDirOf()): AuthState {
   const found = states.get(options)
   if (found) return found
-  const state: AuthState = { stateDir, tokens: new Map(), refreshed: new Map(), rotated: new Map(), inflight: new Map(), nonces: new Map() }
+  const state: AuthState = {
+    stateDir,
+    tokens: new Map(),
+    refreshed: new Map(),
+    rotated: new Map(),
+    inflight: new Map(),
+    nonces: new Map(),
+    revokedKeys: new Map(),
+    revokeGeneration: new Map(),
+    pendingSignInKeys: new Map(),
+    signInGeneration: new Map(),
+    keySignInGen: new Map(),
+  }
   states.set(options, state)
   return state
 }
@@ -87,6 +109,96 @@ export function forgetAlias(state: AuthState, alias: string): void {
   for (const key of [...state.refreshed.keys()]) if (key.startsWith(`${alias}|`)) state.refreshed.delete(key)
   for (const key of [...state.rotated.keys()]) if (key.startsWith(`${alias}|`)) state.rotated.delete(key)
   for (const key of [...state.inflight.keys()]) if (key.startsWith(`${alias}|`)) state.inflight.delete(key)
+}
+
+/** Advance the per-alias revoke generation so in-flight refreshes cannot repopulate caches after revoke begins. */
+export function bumpRevokeGeneration(state: AuthState, alias: string): number {
+  const next = (state.revokeGeneration.get(alias) ?? 0) + 1
+  state.revokeGeneration.set(alias, next)
+  state.pendingSignInKeys.delete(alias)
+  return next
+}
+
+/** Advance the per-alias sign-in generation when a new interactive sign-in completes. */
+export function bumpSignInGeneration(state: AuthState, alias: string, keyId?: string): number {
+  const next = (state.signInGeneration.get(alias) ?? 0) + 1
+  state.signInGeneration.set(alias, next)
+  if (keyId !== undefined) state.keySignInGen.set(answerKey(alias, keyId), next)
+  return next
+}
+
+/** Track a freshly completed sign-in `keyId` so a slow host persistence write past the poll window can still clear `conn:<id>`. */
+export function recordPendingSignInKey(state: AuthState, alias: string, keyId: string): void {
+  const markers = state.revokedKeys.get(alias)
+  if (markers?.has(keyId)) return
+  let pending = state.pendingSignInKeys.get(alias)
+  if (!pending) {
+    pending = new Set()
+    state.pendingSignInKeys.set(alias, pending)
+  }
+  pending.add(keyId)
+}
+
+/** True when `alias` currently holds any connection-level fallback revocation marker. */
+export function hasConnRevocationMarker(state: AuthState, alias: string): boolean {
+  const markers = state.revokedKeys.get(alias)
+  if (!markers) return false
+  for (const marker of markers) {
+    if (marker.startsWith("conn:")) return true
+  }
+  return false
+}
+
+/** Record a revoked credential marker so every surface agrees until a fresh sign-in is persisted. */
+export function markKeyRevoked(state: AuthState, alias: string, marker: string, options?: { readonly bumpGeneration?: boolean }): void {
+  if (options?.bumpGeneration !== false) bumpRevokeGeneration(state, alias)
+  let markers = state.revokedKeys.get(alias)
+  if (!markers) {
+    markers = new Set()
+    state.revokedKeys.set(alias, markers)
+  }
+  markers.add(marker)
+}
+
+/** Check whether the active credential for `alias` matches a locally revoked sign-in. */
+export function isCredentialRevoked(
+  state: AuthState,
+  alias: string,
+  keyId: string | undefined,
+  connectionId: string | undefined,
+  options?: { readonly confirmOnPending?: boolean },
+): boolean {
+  const markers = state.revokedKeys.get(alias)
+  if (!markers) return false
+  if (keyId !== undefined && markers.has(keyId)) return true
+  if (connectionId !== undefined && markers.has(`conn:${connectionId}`)) {
+    if (options?.confirmOnPending === true && keyId !== undefined && state.pendingSignInKeys.get(alias)?.has(keyId)) {
+      confirmPersistedKeyId(state, alias, keyId)
+      return false
+    }
+    return true
+  }
+  return false
+}
+
+/**
+ * Clear connection-level fallback revocation markers for `alias` once a fresh sign-in `keyId` (not itself revoked)
+ * has been confirmed persisted by the host.
+ */
+export function confirmPersistedKeyId(state: AuthState, alias: string, keyId: string): void {
+  const pending = state.pendingSignInKeys.get(alias)
+  const isPending = Boolean(pending?.has(keyId))
+  if (pending) {
+    pending.delete(keyId)
+    if (pending.size === 0) state.pendingSignInKeys.delete(alias)
+  }
+  if (!isPending) return
+  const markers = state.revokedKeys.get(alias)
+  if (!markers || markers.has(keyId)) return
+  for (const marker of [...markers]) {
+    if (marker.startsWith("conn:")) markers.delete(marker)
+  }
+  if (markers.size === 0) state.revokedKeys.delete(alias)
 }
 
 /** The OAuth credential of one integration, or undefined when there is no active connection or it is not OAuth. */

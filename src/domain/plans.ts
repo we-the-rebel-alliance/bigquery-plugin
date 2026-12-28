@@ -62,6 +62,7 @@ export interface PlannedScriptStatement {
 export interface PlannedChange {
   readonly category: "write" | "export" | "share" | "delete" | "admin";
   readonly account: string;
+  readonly ownerId?: string;
   readonly sessionID: string;
   readonly statement: PlannedStatement;
   readonly reason?: string;
@@ -71,6 +72,7 @@ export interface PlannedChange {
 /** An uncapped read's plan: the same statement, for the `query` path the byte cap cannot bound. */
 export interface PlannedRead {
   readonly account: string;
+  readonly ownerId?: string;
   readonly sessionID: string;
   readonly statement: PlannedStatement;
 }
@@ -78,12 +80,14 @@ export interface PlannedRead {
 /** A cancel plan: the one job the commit re-checks and stops. */
 export interface PlannedCancel {
   readonly account: string;
+  readonly ownerId?: string;
   readonly job: JobReference;
 }
 
 /** A save plan: the one job and file the commit re-checks and writes. */
 export interface PlannedSave {
   readonly account: string;
+  readonly ownerId?: string;
   readonly project: string;
   readonly jobId: string;
   readonly location?: string;

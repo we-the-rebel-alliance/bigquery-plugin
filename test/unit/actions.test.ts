@@ -35,7 +35,7 @@ const ACCOUNT = "work";
 const HOST_SIGNED = "host-signed";
 const installed = {
   package: "@we-the-rebel-alliance/bigquery-plugin",
-  version: "0.0.0-beta.2",
+  version: "0.0.0-beta.3",
   directory: new URL("../../", import.meta.url).pathname,
   manifest,
   hash: manifestHash(manifest),
@@ -73,7 +73,7 @@ const grantFor = (action: string): ActGrant => ({ consumer: CONSUMER, action, ac
 describe("declared actions", () => {
   test("every non-read method is an action over its own planner and commit", () => {
     const writes = Object.entries(manifest.methods)
-      .filter(([name, item]) => item.class !== "read" && !name.startsWith("mcp:"))
+      .filter(([name, item]) => item.class !== "read" && !name.startsWith("mcp:") && name !== "accounts_add" && name !== "accounts_remove")
       .map(([name]) => name)
       .sort();
     expect(manifest.actions.map((action) => action.commit).sort()).toEqual(writes);

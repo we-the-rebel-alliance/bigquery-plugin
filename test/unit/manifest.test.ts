@@ -7,7 +7,7 @@ import { harness } from "../support/harness.js";
 
 describe("v2 manifest", () => {
   test("the package is the v2 beta release with exact host support and Google-only egress", () => {
-    expect(packageFile.version).toBe("0.0.0-beta.2");
+    expect(packageFile.version).toBe("0.0.0-beta.3");
     expect(manifest.version).toBe(2);
     expect(manifest.plugin.name).toBe("bigquery");
     expect(manifest.plugin.host).toEqual({ opencode: "2.6.7", tested: [] });
@@ -33,8 +33,10 @@ describe("v2 manifest", () => {
     expect(() => assertHost(partial as never, manifest)).toThrow(/UNAVAILABLE: bigquery needs .*ctx\.agent\.list/);
   });
 
-  test("keeps all 33 methods, 3 sources, 8 actions and 2 skills with the reviewed v2 metadata", () => {
-    expect(Object.keys(manifest.methods)).toHaveLength(33);
+  test("keeps all 35 methods, 3 sources, 8 actions and 2 skills with the reviewed v2 metadata", () => {
+    expect(Object.keys(manifest.methods)).toHaveLength(35);
+    expect(manifest.methods["accounts_add"]).toMatchObject({ class: "admin", effect: "ask", accounts: "none" });
+    expect(manifest.methods["accounts_remove"]).toMatchObject({ class: "admin", effect: "ask", accounts: "none" });
     expect(manifest.sources.map((source) => source.id)).toEqual(["bigquery.jobs", "bigquery.saved", "bigquery.query"]);
     expect(manifest.actions.map((action) => action.id)).toEqual([
       "bigquery.write",

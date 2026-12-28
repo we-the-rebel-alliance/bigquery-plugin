@@ -5,6 +5,7 @@ import { type AccountStatus, accountStatuses, accountsOf, createAccountTelemetry
 import type { MethodCall } from "@we-the-rebel-alliance/plugin-contract/register";
 import { BigQueryError } from "../domain/errors.js";
 import { ownValue } from "../own.js";
+import { mailtoOwner } from "../sources/owner.js";
 import type { HandlerContext, HandlerDeps } from "./context.js";
 import { EMPTY } from "./schemas.js";
 
@@ -18,7 +19,8 @@ async function signalOf(context: HandlerContext, alias: string): Promise<{ state
   }
   try {
     const identity = await context.ports.auth.identity(alias, context.signal);
-    return { state: "ready", ...(identity.email !== undefined ? { owner: { id: `mailto:${identity.email}`, label: identity.email } } : {}) };
+    const owner = identity.verified === false ? undefined : mailtoOwner(identity.email);
+    return { state: "ready", ...(owner !== undefined ? { owner } : {}) };
   } catch (error) {
     if (error instanceof BigQueryError && error.code === "AUTH_REQUIRED") return { state: "needs_sign_in" };
     return { state: "error", reason: error instanceof Error ? error.message : String(error) };
@@ -34,8 +36,10 @@ export function createStatus(deps: HandlerDeps) {
     output: STATUS_SCHEMA,
     async run(_input: Record<string, unknown>, call: MethodCall): Promise<Record<string, unknown>> {
       const context: HandlerContext = { ...deps, account: call.account, sessionID: call.sessionID, signal: call.signal, progress: call.progress, bus: call.bus };
-      const plan = accountsOf(deps.manifest, deps.options as unknown as Record<string, unknown>);
-      const profiles = plan.ok ? plan.value.accounts : [];
+      const profiles = deps.getProfiles ? deps.getProfiles() : (() => {
+        const plan = accountsOf(deps.manifest, deps.options as unknown as Record<string, unknown>);
+        return plan.ok ? plan.value.accounts : [];
+      })();
       const statuses: AccountStatus[] = [];
       for (const profile of profiles) statuses.push(accountStatuses([profile], { [profile.alias]: await signalOf(context, profile.alias) })[0]!);
       accountEvents.record(statuses);

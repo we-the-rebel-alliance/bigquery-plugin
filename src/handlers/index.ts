@@ -2,6 +2,7 @@
 // work. `register` wires the agent tool, Code Mode and the RPC door from this table; nothing here touches a door.
 import type { HandlerTable, MethodHandler } from "@we-the-rebel-alliance/plugin-contract/register";
 import { mapped } from "../refusals.js";
+import { accountsAddHandler, accountsRemoveHandler } from "./accounts-dynamic.js";
 import { accountsListHandler } from "./accounts-list.js";
 import { changeHandlers } from "./changes.js";
 import { type HandlerDeps, withCall } from "./context.js";
@@ -84,11 +85,13 @@ export function createHandlers(deps: HandlerDeps): HandlerTable {
   return {
     status: createStatus(deps),
     accounts_list: accountsListHandler(deps),
+    accounts_add: accountsAddHandler(deps.addAccount),
+    accounts_remove: accountsRemoveHandler(deps.removeAccount),
     ...reads,
     ...sourceHandlers(deps),
     ...changeHandlers(deps),
     ...fileHandlers(deps),
-    plan_revoke: planRevokeHandler(),
+    plan_revoke: planRevokeHandler(deps),
     revoke: revokeHandler(deps),
   };
 }
