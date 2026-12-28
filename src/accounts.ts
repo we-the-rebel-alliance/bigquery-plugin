@@ -44,6 +44,7 @@ const DYNAMIC_IDENTIFIER_FIELDS: ReadonlySet<string> = new Set(["accountId", "cl
 
 const CONTROL_CHARS = /[\u0000-\u001f\u007f-\u009f\u2028\u2029]/;
 const URL_SCHEME_RE = /^[a-z][a-z0-9+.-]*:/i;
+const BARE_HOST_PORT_RE = /^\[[^\]]+\](?::\d+)?$|^[a-z0-9.-]+:\d+$/i;
 const ENV_TEMPLATE_RE = /\{env:|\$\{/i;
 const IDENTIFIER_BAD_RE = /[/\\?#@\s]/;
 const SCOPE_BAD_RE = /[/\\?#@\s]|^[a-z][a-z0-9+.-]*:\/\//i;
@@ -63,7 +64,7 @@ function identifierProblem(value: unknown, where: string): string | undefined {
   if (value.length > MAX_IDENTIFIER_LEN) return `${where}: must be at most ${MAX_IDENTIFIER_LEN} characters`;
   if (CONTROL_CHARS.test(value)) return `${where}: must not contain control characters`;
   if (ENV_TEMPLATE_RE.test(value)) return `${where}: must not reference an environment variable`;
-  if (URL_SCHEME_RE.test(value) || value.includes("://") || IDENTIFIER_BAD_RE.test(value)) {
+  if (URL_SCHEME_RE.test(value) || BARE_HOST_PORT_RE.test(value) || value.includes("://") || IDENTIFIER_BAD_RE.test(value)) {
     return `${where}: must be a plain identifier, not a URL, host, path or address`;
   }
   return undefined;
@@ -90,7 +91,7 @@ function scopeValueProblem(value: unknown, where: string): string | undefined {
   return undefined;
 }
 
-function dynamicProfileIssue(raw: Record<string, unknown>): string | undefined {
+function dynamicProfileIssue(raw: Record<string, unknown>, baseAccount: AccountOptions | undefined): string | undefined {
   for (const key of Object.keys(raw)) {
     if (!ALLOWED_DYNAMIC_FIELDS.has(key)) {
       return `at "${key}": is not allowed on a dynamically added account`;
@@ -102,6 +103,17 @@ function dynamicProfileIssue(raw: Record<string, unknown>): string | undefined {
       if (enumIssue !== undefined) return `at "${enumIssue}"`;
       if (!ALLOWED_DYNAMIC_MODES.has(value as string)) {
         return 'at "mode": must be "interactive" or "broker" on a dynamically added account';
+      }
+      continue;
+    }
+    if (key === "access") {
+      const enumIssue = enumValueProblem(value, "access");
+      if (enumIssue !== undefined) return `at "${enumIssue}"`;
+      if (value !== "read" && value !== "write") {
+        return 'at "access": must be "read" or "write"';
+      }
+      if (value === "write" && baseAccount?.level !== "write") {
+        return 'at "access": "write" exceeds the rights of the first account';
       }
       continue;
     }
@@ -152,9 +164,13 @@ function dynamicProfileIssue(raw: Record<string, unknown>): string | undefined {
     if (key === "scopes") {
       if (!Array.isArray(value)) return 'at "scopes": must be an array of scope names';
       if (value.length > MAX_LIST_ITEMS) return `at "scopes": must contain at most ${MAX_LIST_ITEMS} items`;
+      const allowedScopes = baseAccount !== undefined ? new Set(baseAccount.scopes ?? []) : undefined;
       for (let i = 0; i < value.length; i += 1) {
         const issue = scopeValueProblem(value[i], `scopes[${i}]`);
         if (issue !== undefined) return `at "${issue}"`;
+        if (allowedScopes !== undefined && !allowedScopes.has(value[i] as string)) {
+          return `at "scopes": "${value[i] as string}" exceeds the scopes allowed on the first account`;
+        }
       }
     }
   }
@@ -226,7 +242,11 @@ function strictRemoveOutput(value: DynamicAccountRemoveOutput): DynamicAccountRe
   };
 }
 
-function parseDynamicProfile(alias: string, raw: Readonly<Record<string, unknown>> | undefined): AccountOptions {
+function parseDynamicProfile(
+  alias: string,
+  raw: Readonly<Record<string, unknown>> | undefined,
+  baseAccount: AccountOptions | undefined,
+): AccountOptions {
   if (raw !== undefined && !isPlainObject(raw)) {
     throw new BigQueryError(
       "INPUT_INVALID",
@@ -235,7 +255,7 @@ function parseDynamicProfile(alias: string, raw: Readonly<Record<string, unknown
     );
   }
   const source = raw ?? {};
-  const issue = dynamicProfileIssue(source);
+  const issue = dynamicProfileIssue(source, baseAccount);
   if (issue !== undefined) {
     throw new BigQueryError(
       "INPUT_INVALID",
@@ -245,7 +265,28 @@ function parseDynamicProfile(alias: string, raw: Readonly<Record<string, unknown
   }
   const explicitMode = Object.hasOwn(source, "mode") && source["mode"] !== undefined;
   const mode = source["mode"] === "broker" ? "broker" : "interactive";
-  return markExplicitAccountMode({ mode }, explicitMode);
+  const requestedAccess = source["access"];
+  const level =
+    requestedAccess === "read"
+      ? "read"
+      : requestedAccess === "write" && baseAccount?.level === "write"
+        ? "write"
+        : (baseAccount?.level ?? "read");
+  return markExplicitAccountMode(
+    {
+      mode,
+      level,
+      ...(baseAccount?.datasets !== undefined ? { datasets: baseAccount.datasets } : {}),
+      ...(baseAccount?.inline !== undefined ? { inline: baseAccount.inline } : {}),
+      ...(baseAccount?.scopes !== undefined ? { scopes: [...baseAccount.scopes] } : {}),
+    },
+    explicitMode,
+  );
+}
+
+function firstStaticAccount(staticAccounts: Readonly<Record<string, AccountOptions>>): AccountOptions | undefined {
+  const firstKey = Object.keys(staticAccounts)[0];
+  return firstKey === undefined ? undefined : ownValue(staticAccounts, firstKey);
 }
 
 function applyProfilesToLiveOptions(
@@ -256,6 +297,7 @@ function applyProfilesToLiveOptions(
   const nextAccounts: Record<string, AccountOptions> = Object.create(null);
   const problems: string[] = [];
   const invalidAliases = new Set<string>();
+  const baseAccount = firstStaticAccount(staticAccounts);
   for (const entry of profiles) {
     const staticProfile = ownValue(staticAccounts, entry.alias);
     if (staticProfile !== undefined) {
@@ -263,7 +305,7 @@ function applyProfilesToLiveOptions(
       continue;
     }
     try {
-      nextAccounts[entry.alias] = parseDynamicProfile(entry.alias, entry.profile);
+      nextAccounts[entry.alias] = parseDynamicProfile(entry.alias, entry.profile, baseAccount);
     } catch (error) {
       invalidAliases.add(entry.alias);
       problems.push(`accounts: dynamic account '${entry.alias}' skipped: ${error instanceof Error ? error.message : String(error)}`);
@@ -296,7 +338,7 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
       settings = staticSettings;
     } else {
       try {
-        settings = parseDynamicProfile(account.alias, account.profile);
+        settings = parseDynamicProfile(account.alias, account.profile, firstStaticAccount(staticAccounts));
       } catch {
         return [];
       }
@@ -391,7 +433,7 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
         }
         if (input?.profile !== undefined) {
           const probeAlias = input.alias !== undefined ? input.alias : "a000000000000";
-          parseDynamicProfile(probeAlias, input.profile);
+          parseDynamicProfile(probeAlias, input.profile, firstStaticAccount(staticAccounts));
         }
         const result = await manager.add(input);
         if (!result.ok) {

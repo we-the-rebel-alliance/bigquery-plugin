@@ -327,7 +327,7 @@ describe("connector-token broker lifecycle and dynamic account policy", () => {
     // 7. accounts_add / stored dynamic account closed-allowlist enforcement.
     const storage = memoryStorage();
     const fake = fakeAccountsContext(storage);
-    const dynamicOptions = loadOptions({ accounts: { work: { billingProject: "alpha-analytics" } } });
+    const dynamicOptions = loadOptions({ accounts: { work: { billingProject: "alpha-analytics", level: "read", datasets: { allow: ["alpha.sales"] } } } });
     const problems: string[] = [];
     const controller = createPluginAccounts({
       context: fake.context,
@@ -337,6 +337,12 @@ describe("connector-token broker lifecycle and dynamic account policy", () => {
       onProblemsChanged: (next) => problems.splice(0, problems.length, ...next),
     });
     await controller.sync();
+    // Adding an account with omitted access/scopes must inherit the first account's read-only ceiling and fences.
+    const addedMinimal = await controller.add({ alias: "reader2", profile: {} });
+    expect(dynamicOptions.accounts?.[addedMinimal.alias]?.level).toBe("read");
+    expect(dynamicOptions.accounts?.[addedMinimal.alias]?.datasets).toEqual({ allow: ["alpha.sales"] });
+    expect(dynamicOptions.accounts?.[addedMinimal.alias]?.scopes).toBeUndefined();
+    await controller.remove({ alias: "reader2" });
 
     const forbiddenProfiles: ReadonlyArray<Record<string, unknown>> = [
       { mode: "token" },
@@ -345,7 +351,11 @@ describe("connector-token broker lifecycle and dynamic account policy", () => {
       { oauthClient: { clientId: "123.apps.googleusercontent.com" } },
       { broker: { endpoint: "https://example.invalid/broker" } },
       { clientId: "https://example.invalid/client.json" },
+      { clientId: "127.0.0.1:8080" },
       { oauth: { clientId: "http://127.0.0.1:8080/client.json" } },
+      { oauth: { clientId: "127.0.0.1:8080" } },
+      { oauth: { clientId: "[::1]:8080" } },
+      { access: "write" },
       { billingProject: "alpha-analytics" },
       { location: "US" },
       { datasets: { allow: ["alpha.sales"] } },
