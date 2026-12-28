@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/bigquery-plugin",
-  "version": "0.0.0-beta.3",
+  "version": "0.0.0-beta.4",
   "private": true,
   "description": "BigQuery's REST API as OpenCode tools: datasets, tables, capped queries, saved results and planned changes",
   "keywords": [
@@ -386,9 +386,23 @@
           "default": {},
           "description": "The saved queries the bigquery.saved source may run, by name: their SQL, project, location, cap and whether a cache hit is allowed."
         },
+        "savedSource": {
+          "type": "object",
+          "description": "Limits on the bigquery.saved source: the UTC-day byte limit per account.",
+          "properties": {
+            "dailyBytes": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "description": "The UTC-day byte limit per account for bigquery.saved reads; 16GiB by default."
+            }
+          },
+          "additionalProperties": false
+        },
         "querySource": {
           "type": "object",
-          "description": "Limits on the bigquery.query source: the byte cap on one read of app-supplied SQL, never above maxBytesCeiling, and whether a query BigQuery cannot serve from its cache may run at all.",
+          "description": "Limits on the bigquery.query source: the byte cap on one read of app-supplied SQL (never above maxBytesCeiling), the UTC-day byte limit per account, and whether a query BigQuery cannot serve from its cache may run at all.",
           "properties": {
             "maxBytes": {
               "type": [
@@ -396,6 +410,13 @@
                 "string"
               ],
               "description": "The byte cap on one bigquery.query read; 1GiB by default, never above maxBytesCeiling."
+            },
+            "dailyBytes": {
+              "type": [
+                "integer",
+                "string"
+              ],
+              "description": "The UTC-day byte limit per account for bigquery.query reads; 16GiB by default."
             },
             "allowUncached": {
               "type": "boolean",
@@ -816,6 +837,10 @@
         "cost": {
           "class": "metered"
         },
+        "dailyLimit": {
+          "limit": 16,
+          "unit": "gib"
+        },
         "maxBytes": 262144
       },
       {
@@ -864,6 +889,10 @@
         "private": true,
         "cost": {
           "class": "metered"
+        },
+        "dailyLimit": {
+          "limit": 16,
+          "unit": "gib"
         },
         "maxBytes": 262144,
         "params": {
@@ -2545,7 +2574,7 @@
     "@opencode/plugin": "2.6.7",
     "@opencode/sdk": "2.6.7",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.4",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.8",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vitest": "5.0.5",

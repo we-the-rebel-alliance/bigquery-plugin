@@ -29,7 +29,8 @@ the table; edit the schema in `package.json`, never the table.
 | `uncappedReads` | `ask` \| `refuse` | `"ask"` | ask lets a read the byte cap cannot bound run from a plan; refuse always refuses it. |
 | `policyTagged` | `withhold` \| `allow` | `"withhold"` | Whether rows from policy-tagged columns are withheld from the model or allowed. |
 | `savedQueries` | object | `{}` | The saved queries the bigquery.saved source may run, by name: their SQL, project, location, cap and whether a cache hit is allowed. |
-| `querySource` | object | none | Limits on the bigquery.query source: the byte cap on one read of app-supplied SQL, never above maxBytesCeiling, and whether a query BigQuery cannot serve from its cache may run at all. |
+| `savedSource` | object | none | Limits on the bigquery.saved source: the UTC-day byte limit per account. |
+| `querySource` | object | none | Limits on the bigquery.query source: the byte cap on one read of app-supplied SQL (never above maxBytesCeiling), the UTC-day byte limit per account, and whether a query BigQuery cannot serve from its cache may run at all. |
 | `admin` | object | `{"enabled":true,"requireReason":true}` | Admin statements (reservations, capacity, connections, IAM): whether they may be planned, and whether a reason is required. |
 <!-- /generated:configuration -->
 
@@ -147,10 +148,14 @@ statement's type, the expansion, the fence, the policy-tag rule and the cap, and
 refused. The source is `private: true` because an app-supplied query can return personal or mixed data.
 
 `querySource.maxBytes` is the byte cap on one read of app-supplied SQL (1 GiB by default, never above
-`maxBytesCeiling`). `querySource.allowUncached` decides whether a statement BigQuery cannot serve from its cache, such as
-one using `CURRENT_DATE()`, may run at all: every such read bills, so it is off by default. A host that reads a source
-allows about 30 seconds per call; `bigquery.query` and `bigquery.saved` wait at most 23 seconds for their job and then
-answer `UNAVAILABLE`, so the call ends cleanly instead of being cut off.
+`maxBytesCeiling`). `querySource.dailyBytes` and `savedSource.dailyBytes` set the separate per-account, per-UTC-day byte
+limits for `bigquery.query` and `bigquery.saved` (16 GiB each by default, matching the manifest `dailyLimit`
+declarations). They are persisted in `$XDG_STATE_HOME/bigquery-plugin/spend.jsonl`, reset at UTC midnight, and apply
+alongside `options.budget` with the strictest remaining limit winning. `querySource.allowUncached` decides whether a
+statement BigQuery cannot serve from its cache, such as one using `CURRENT_DATE()`, may run at all: every such read
+bills, so it is off by default. A host that reads a source allows about 30 seconds per call; `bigquery.query` and
+`bigquery.saved` wait at most 23 seconds for their job and then answer `UNAVAILABLE`, so the call ends cleanly instead
+of being cut off.
 
 The answer is the registry's `table` shape: at most 8 columns and 100 rows, each cell a string, number, boolean or null.
 A query that returns more is `TOO_LARGE`, never silently cut, and a source's `maxBytes` (256 KiB for both snapshot

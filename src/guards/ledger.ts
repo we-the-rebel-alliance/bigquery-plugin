@@ -36,6 +36,7 @@ interface ParsedEntry {
   readonly at: string
   readonly account: string
   readonly jobId: string
+  readonly via: string
   readonly session: string
   readonly bytesBilled: number
   readonly reservedBytes: number
@@ -135,6 +136,10 @@ export function createLedger(deps: LedgerDeps): LedgerPort {
       if (typeof entry["session"] !== "string") {
         throw new Error(`the spend ledger is corrupt at ${where}: invalid session`)
       }
+      if (entry["via"] !== undefined && typeof entry["via"] !== "string") {
+        throw new Error(`the spend ledger is corrupt at ${where}: invalid via`)
+      }
+      const via = typeof entry["via"] === "string" ? entry["via"] : ""
       const stateRaw = entry["state"]
       let state: State
       if (stateRaw === undefined) state = "settled"
@@ -154,6 +159,7 @@ export function createLedger(deps: LedgerDeps): LedgerPort {
         at: entry["at"],
         account: entry["account"],
         jobId: entry["jobId"],
+        via,
         session: entry["session"],
         bytesBilled,
         reservedBytes,
@@ -214,12 +220,13 @@ export function createLedger(deps: LedgerDeps): LedgerPort {
 
   const sum = (
     entries: readonly ParsedEntry[],
-    query: { readonly account: string; readonly since: number; readonly session?: string },
+    query: { readonly account: string; readonly since: number; readonly session?: string; readonly via?: string },
   ): number => {
     let total = 0
     for (const entry of exposures(entries)) {
       if (entry.account !== query.account) continue
       if (query.session !== undefined && entry.session !== query.session) continue
+      if (query.via !== undefined && entry.via !== query.via) continue
       const at = Date.parse(entry.at)
       if (!Number.isFinite(at) || at < query.since) continue
       total += amountOf(entry)
@@ -286,21 +293,69 @@ export function createLedger(deps: LedgerDeps): LedgerPort {
         }
         const today = input.budget?.dailyBytes !== undefined ? sum(entries, { account: input.account, since: input.budget.todayStart }) : 0
         const session = input.budget?.sessionBytes !== undefined ? sum(entries, { account: input.account, since: 0, session: input.session }) : 0
+        const sourceToday =
+          input.sourceLimit !== undefined
+            ? sum(entries, { account: input.account, since: input.sourceLimit.utcDayStart, via: input.sourceLimit.via })
+            : undefined
+        const sourceRemainingBytes =
+          input.sourceLimit !== undefined && sourceToday !== undefined ? input.sourceLimit.dailyBytes - sourceToday : undefined
         const left: number[] = []
         if (input.budget?.dailyBytes !== undefined) left.push(input.budget.dailyBytes - today)
         if (input.budget?.sessionBytes !== undefined) left.push(input.budget.sessionBytes - session)
-        const remainingBytes = left.length > 0 ? Math.min(...left) : undefined
+        const budgetRemainingBytes = left.length > 0 ? Math.min(...left) : undefined
         const action = input.budget?.action ?? "refuse"
-        if (remainingBytes !== undefined && remainingBytes <= 0 && action === "refuse") {
-          return { ok: false, reason: "budget", today, session, remainingBytes }
+        if (sourceRemainingBytes !== undefined && sourceRemainingBytes <= 0) {
+          return {
+            ok: false,
+            reason: "source_budget",
+            today,
+            session,
+            sourceToday,
+            sourceRemainingBytes,
+            ...(budgetRemainingBytes !== undefined ? { remainingBytes: Math.min(budgetRemainingBytes, sourceRemainingBytes) } : { remainingBytes: sourceRemainingBytes }),
+          }
+        }
+        if (budgetRemainingBytes !== undefined && budgetRemainingBytes <= 0 && action === "refuse") {
+          return {
+            ok: false,
+            reason: "budget",
+            today,
+            session,
+            remainingBytes: budgetRemainingBytes,
+            ...(sourceToday !== undefined ? { sourceToday } : {}),
+            ...(sourceRemainingBytes !== undefined ? { sourceRemainingBytes } : {}),
+          }
         }
         let capBytes = input.capBytes
-        if (remainingBytes !== undefined && remainingBytes > 0) capBytes = Math.min(input.capBytes, remainingBytes)
+        if (budgetRemainingBytes !== undefined && budgetRemainingBytes > 0) capBytes = Math.min(capBytes, budgetRemainingBytes)
+        if (sourceRemainingBytes !== undefined && sourceRemainingBytes > 0) capBytes = Math.min(capBytes, sourceRemainingBytes)
+        const remainingBytes =
+          budgetRemainingBytes !== undefined && sourceRemainingBytes !== undefined
+            ? Math.min(budgetRemainingBytes, sourceRemainingBytes)
+            : (budgetRemainingBytes ?? sourceRemainingBytes)
         if (input.exactCap === true && capBytes < input.capBytes && remainingBytes !== undefined && remainingBytes > 0) {
-          return { ok: false, reason: "budget", capBytes, today, session, remainingBytes }
+          return {
+            ok: false,
+            reason: sourceRemainingBytes !== undefined && (budgetRemainingBytes === undefined || sourceRemainingBytes <= budgetRemainingBytes) ? "source_budget" : "budget",
+            capBytes,
+            today,
+            session,
+            remainingBytes,
+            ...(sourceToday !== undefined ? { sourceToday } : {}),
+            ...(sourceRemainingBytes !== undefined ? { sourceRemainingBytes } : {}),
+          }
         }
         if (input.estimateBytes > capBytes) {
-          return { ok: false, reason: "estimate", capBytes, today, session, ...(remainingBytes !== undefined ? { remainingBytes } : {}) }
+          return {
+            ok: false,
+            reason: "estimate",
+            capBytes,
+            today,
+            session,
+            ...(remainingBytes !== undefined ? { remainingBytes } : {}),
+            ...(sourceToday !== undefined ? { sourceToday } : {}),
+            ...(sourceRemainingBytes !== undefined ? { sourceRemainingBytes } : {}),
+          }
         }
         append({
           at: input.at,
@@ -314,13 +369,21 @@ export function createLedger(deps: LedgerDeps): LedgerPort {
           state: "reserved",
           reservedBytes: capBytes,
         })
-        return { ok: true, capBytes, today, session, ...(remainingBytes !== undefined ? { remainingBytes } : {}) }
+        return {
+          ok: true,
+          capBytes,
+          today,
+          session,
+          ...(remainingBytes !== undefined ? { remainingBytes } : {}),
+          ...(sourceToday !== undefined ? { sourceToday } : {}),
+          ...(sourceRemainingBytes !== undefined ? { sourceRemainingBytes } : {}),
+        }
       } finally {
         release()
       }
     },
 
-    async spent(query: { readonly account: string; readonly since: number; readonly session?: string }): Promise<number> {
+    async spent(query: { readonly account: string; readonly since: number; readonly session?: string; readonly via?: string }): Promise<number> {
       const entries = parse(readText())
       return sum(entries, query)
     },

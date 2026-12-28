@@ -12,7 +12,7 @@
 
 import type { WarningCode } from "../domain/errors.js"
 import { BigQueryError } from "../domain/errors.js"
-import type { Options } from "../options.js"
+import { DEFAULT_SOURCE_DAILY_BYTES, type Options } from "../options.js"
 import type { Ports, ReservationOutcome } from "../ports.js"
 import { ledgerReason } from "./ledger.js"
 
@@ -29,6 +29,27 @@ export function localDayStart(now: number): number {
   const date = new Date(now)
   date.setHours(0, 0, 0, 0)
   return date.getTime()
+}
+
+/** The start of the UTC day `now` falls in: per-source daily limits reset at UTC midnight. */
+export function utcDayStart(now: number): number {
+  const date = new Date(now)
+  date.setUTCHours(0, 0, 0, 0)
+  return date.getTime()
+}
+
+/** The per-account, per-UTC-day limit for a declared snapshot source, or undefined for other methods. */
+export function sourceDailyLimitFor(
+  options: Options,
+  via: string | undefined,
+): { readonly via: string; readonly sourceId: "bigquery.saved" | "bigquery.query"; readonly dailyBytes: number } | undefined {
+  if (via === "saved_read") {
+    return { via, sourceId: "bigquery.saved", dailyBytes: options.savedSource?.dailyBytes ?? DEFAULT_SOURCE_DAILY_BYTES }
+  }
+  if (via === "query_read") {
+    return { via, sourceId: "bigquery.query", dailyBytes: options.querySource?.dailyBytes ?? DEFAULT_SOURCE_DAILY_BYTES }
+  }
+  return undefined
 }
 
 /** On-demand dollars for a number of bytes, at the account's configured list price per TiB. */
@@ -92,6 +113,8 @@ export interface CapAndBudgetInput {
   readonly session: string
   readonly now: number
   readonly requested?: number
+  /** The method or source calling (`saved_read`, `query_read`, etc.); source reads enforce their own UTC-day limit. */
+  readonly via?: string
 }
 
 function ledgerFailure(detail: string): BigQueryError {
@@ -102,26 +125,54 @@ function ledgerFailure(detail: string): BigQueryError {
   )
 }
 
+function sourceBudgetError(account: string, sourceId: string, spentBytes: number, limitBytes: number): BigQueryError {
+  return new BigQueryError(
+    "BUDGET_REACHED",
+    `The account ${account} has spent ${formatBytes(spentBytes)} today (UTC) on ${sourceId}, and its daily limit of ${formatBytes(limitBytes)} is reached`,
+    "Wait for UTC midnight for the daily limit to reset, narrow the query, or ask the user to raise the source dailyBytes option.",
+  )
+}
+
 function budgetWarnings(
   options: Options,
   account: string,
-  outcome: { readonly today: number; readonly session: number; readonly remainingBytes?: number },
+  outcome: {
+    readonly today: number
+    readonly session: number
+    readonly remainingBytes?: number
+    readonly sourceToday?: number
+    readonly sourceRemainingBytes?: number
+  },
+  sourceLimit?: { readonly sourceId: string; readonly dailyBytes: number },
 ): Warning[] {
   const warnings: Warning[] = []
-  if (outcome.remainingBytes === undefined) return warnings
-  const spent = `spent ${formatBytes(outcome.today)} today and ${formatBytes(outcome.session)} this session`
-  if (outcome.remainingBytes <= 0) {
-    warnings.push({
-      code: "BUDGET_WARN",
-      message: `The account ${account} has ${spent}, and the budget is spent; the call runs because the budget's action is warn.`,
-    })
-    return warnings
+  if (options.budget !== undefined && outcome.remainingBytes !== undefined) {
+    const spent = `spent ${formatBytes(outcome.today)} today and ${formatBytes(outcome.session)} this session`
+    if (outcome.remainingBytes <= 0) {
+      warnings.push({
+        code: "BUDGET_WARN",
+        message: `The account ${account} has ${spent}, and the budget is spent; the call runs because the budget's action is warn.`,
+      })
+      return warnings
+    }
+    const configured = Math.min(...[options.budget.daily ?? Infinity, options.budget.session ?? Infinity])
+    if (Number.isFinite(configured) && outcome.remainingBytes <= configured * 0.1) {
+      warnings.push({
+        code: "BUDGET_WARN",
+        message: `The account ${account} has ${spent}: only ${formatBytes(outcome.remainingBytes)} of the budget is left.`,
+      })
+    }
   }
-  const configured = Math.min(...[options.budget?.daily ?? Infinity, options.budget?.session ?? Infinity])
-  if (Number.isFinite(configured) && outcome.remainingBytes <= configured * 0.1) {
+  if (
+    sourceLimit !== undefined &&
+    outcome.sourceToday !== undefined &&
+    outcome.sourceRemainingBytes !== undefined &&
+    outcome.sourceRemainingBytes > 0 &&
+    outcome.sourceRemainingBytes <= sourceLimit.dailyBytes * 0.1
+  ) {
     warnings.push({
       code: "BUDGET_WARN",
-      message: `The account ${account} has ${spent}: only ${formatBytes(outcome.remainingBytes)} of the budget is left.`,
+      message: `The account ${account} has spent ${formatBytes(outcome.sourceToday)} today (UTC) on ${sourceLimit.sourceId}: only ${formatBytes(outcome.sourceRemainingBytes)} of the daily limit is left.`,
     })
   }
   return warnings
@@ -132,26 +183,35 @@ export async function capAndBudget(input: CapAndBudgetInput): Promise<CapAndBudg
   validateCap(input.options, input.requested)
   const base = Math.min(input.requested ?? input.options.maxBytesBilled, input.options.maxBytesCeiling)
   const budget = input.options.budget
-  if (!budget) return { capBytes: base, warnings: [] }
+  const sourceLimit = sourceDailyLimitFor(input.options, input.via)
+  if (!budget && !sourceLimit) return { capBytes: base, warnings: [] }
 
   let today: number
   let session: number
+  let sourceToday: number | undefined
   try {
-    ;[today, session] = await Promise.all([
-      budget.daily !== undefined ? input.ports.ledger.spent({ account: input.account, since: localDayStart(input.now) }) : Promise.resolve(0),
-      budget.session !== undefined ? input.ports.ledger.spent({ account: input.account, since: 0, session: input.session }) : Promise.resolve(0),
+    ;[today, session, sourceToday] = await Promise.all([
+      budget?.daily !== undefined ? input.ports.ledger.spent({ account: input.account, since: localDayStart(input.now) }) : Promise.resolve(0),
+      budget?.session !== undefined ? input.ports.ledger.spent({ account: input.account, since: 0, session: input.session }) : Promise.resolve(0),
+      sourceLimit !== undefined
+        ? input.ports.ledger.spent({ account: input.account, since: utcDayStart(input.now), via: sourceLimit.via })
+        : Promise.resolve(undefined),
     ])
   } catch (error) {
     throw ledgerFailure(`The spend ledger could not be read, so the budget cannot be checked: ${ledgerReason(error)}`)
   }
+  const sourceRemaining = sourceLimit !== undefined && sourceToday !== undefined ? sourceLimit.dailyBytes - sourceToday : undefined
+  if (sourceLimit !== undefined && sourceToday !== undefined && sourceRemaining !== undefined && sourceRemaining <= 0) {
+    throw sourceBudgetError(input.account, sourceLimit.sourceId, sourceToday, sourceLimit.dailyBytes)
+  }
+
   const left: number[] = []
-  if (budget.daily !== undefined) left.push(budget.daily - today)
-  if (budget.session !== undefined) left.push(budget.session - session)
-  if (left.length === 0) return { capBytes: base, warnings: [] }
-  const remaining = Math.min(...left)
+  if (budget?.daily !== undefined) left.push(budget.daily - today)
+  if (budget?.session !== undefined) left.push(budget.session - session)
+  const budgetRemaining = left.length > 0 ? Math.min(...left) : undefined
   const spent = `spent ${formatBytes(today)} today and ${formatBytes(session)} this session`
 
-  if (remaining <= 0) {
+  if (budget !== undefined && budgetRemaining !== undefined && budgetRemaining <= 0) {
     if (budget.action === "refuse") {
       throw new BigQueryError(
         "BUDGET_REACHED",
@@ -160,15 +220,43 @@ export async function capAndBudget(input: CapAndBudgetInput): Promise<CapAndBudg
       )
     }
     return {
-      capBytes: base,
-      warnings: budgetWarnings(input.options, input.account, { today, session, remainingBytes: remaining }),
-      remainingBytes: remaining,
+      capBytes: sourceRemaining !== undefined && sourceRemaining > 0 ? Math.min(base, sourceRemaining) : base,
+      warnings: budgetWarnings(
+        input.options,
+        input.account,
+        {
+          today,
+          session,
+          remainingBytes: budgetRemaining,
+          ...(sourceToday !== undefined ? { sourceToday } : {}),
+          ...(sourceRemaining !== undefined ? { sourceRemainingBytes: sourceRemaining } : {}),
+        },
+        sourceLimit,
+      ),
+      remainingBytes: sourceRemaining !== undefined ? Math.min(budgetRemaining, sourceRemaining) : budgetRemaining,
     }
   }
 
+  const remaining =
+    budgetRemaining !== undefined && sourceRemaining !== undefined
+      ? Math.min(budgetRemaining, sourceRemaining)
+      : (budgetRemaining ?? sourceRemaining)
+  if (remaining === undefined) return { capBytes: base, warnings: [] }
+
   return {
     capBytes: Math.min(base, remaining),
-    warnings: budgetWarnings(input.options, input.account, { today, session, remainingBytes: remaining }),
+    warnings: budgetWarnings(
+      input.options,
+      input.account,
+      {
+        today,
+        session,
+        ...(budgetRemaining !== undefined ? { remainingBytes: budgetRemaining } : {}),
+        ...(sourceToday !== undefined ? { sourceToday } : {}),
+        ...(sourceRemaining !== undefined ? { sourceRemainingBytes: sourceRemaining } : {}),
+      },
+      sourceLimit,
+    ),
     remainingBytes: remaining,
   }
 }
@@ -176,7 +264,7 @@ export async function capAndBudget(input: CapAndBudgetInput): Promise<CapAndBudg
 /** Refuse an already-spent budget or unreadable ledger before any provider call; the atomic reserve rechecks later. */
 export async function preflightBudget(input: CapAndBudgetInput): Promise<void> {
   validateCap(input.options, input.requested)
-  if (!input.options.budget) return
+  if (!input.options.budget && sourceDailyLimitFor(input.options, input.via) === undefined) return
   await capAndBudget(input)
 }
 
@@ -210,6 +298,7 @@ export async function reserveAndCap(input: ReserveAndCapInput): Promise<Reserved
   validateCap(input.options, input.requested)
   const base = Math.min(input.requested ?? input.options.maxBytesBilled, input.options.maxBytesCeiling)
   const budget = input.options.budget
+  const sourceLimit = sourceDailyLimitFor(input.options, input.via)
   let outcome: ReservationOutcome
   try {
     outcome = await input.ports.ledger.reserve({
@@ -233,11 +322,30 @@ export async function reserveAndCap(input: ReserveAndCapInput): Promise<Reserved
               action: budget.action,
             },
           }),
+      ...(sourceLimit === undefined
+        ? {}
+        : {
+            sourceLimit: {
+              via: sourceLimit.via,
+              utcDayStart: utcDayStart(input.now),
+              dailyBytes: sourceLimit.dailyBytes,
+            },
+          }),
     })
   } catch (error) {
     throw ledgerFailure(`The spend ledger could not reserve the job's byte cap, so nothing was sent to Google: ${ledgerReason(error)}`)
   }
   if (!outcome.ok) {
+    if (outcome.reason === "source_budget" && sourceLimit !== undefined) {
+      if (input.exactCap === true && outcome.sourceRemainingBytes !== undefined && outcome.sourceRemainingBytes > 0) {
+        throw new BigQueryError(
+          "BUDGET_REACHED",
+          `The daily limit on ${sourceLimit.sourceId} no longer leaves the plan's cap of ${base} bytes; it leaves ${outcome.sourceRemainingBytes}`,
+          "Wait for UTC midnight for the daily limit to reset, or ask the user to raise the source dailyBytes option.",
+        )
+      }
+      throw sourceBudgetError(input.account, sourceLimit.sourceId, outcome.sourceToday ?? 0, sourceLimit.dailyBytes)
+    }
     if (outcome.reason === "budget") {
       const spent = `spent ${formatBytes(outcome.today)} today and ${formatBytes(outcome.session)} this session`
       if (input.exactCap === true && outcome.remainingBytes !== undefined && outcome.remainingBytes > 0) {
@@ -262,7 +370,7 @@ export async function reserveAndCap(input: ReserveAndCapInput): Promise<Reserved
   }
   return {
     capBytes: outcome.capBytes,
-    warnings: budgetWarnings(input.options, input.account, outcome),
+    warnings: budgetWarnings(input.options, input.account, outcome, sourceLimit),
     ...(outcome.remainingBytes !== undefined ? { remainingBytes: outcome.remainingBytes } : {}),
   }
 }

@@ -18,17 +18,17 @@ asks every repository to state the same five lines; this page is the full versio
 - **Publishes:** a GitHub Release for each beta tag, holding:
 
   - the packed plugin tarball, whose manifest `capabilities.version` is 2 and which is built on plugin-contract
-    v0.0.0-beta.4;
+    v0.0.0-beta.8;
   - `conformance.json`, the plugin-contract conformance report;
   - `SHA256SUMS`, the SHA-256 digest of each file in the release.
 
   Nothing is published to npm; a consumer installs the tarball or pins the tag, as
-  `github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.3` does. The docs site is published separately to GitHub Pages
+  `github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.4` does. The docs site is published separately to GitHub Pages
   from `master`, not as a release artefact.
 
 - **Consumes:** from other repositories and the vendor:
 
-  - `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.4, at commit `df67af905f984eb7d88ec2eae63bedfa25e61bc2`. It is a development
+  - `@we-the-rebel-alliance/plugin-contract` v0.0.0-beta.8, at commit `e8a2dbce6b531a683e8015b1d7c0f1b91029b831`. It is a development
     dependency; the runtime modules the plugin uses are bundled into `dist/index.js`.
   - OpenCode's `@opencode/plugin` 2.6.7 host API, pinned exactly in `devDependencies`; the beta supports and recommends
     OpenCode 2.6.7 exactly, with `tested` empty.

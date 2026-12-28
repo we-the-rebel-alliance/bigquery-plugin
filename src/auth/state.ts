@@ -43,12 +43,21 @@ export interface CachedToken {
   readonly scopes: readonly string[]
 }
 
+/** Verified `tokeninfo` identity for a `token` account, keyed by alias and checked against the token's SHA-256. */
+export interface CachedTokenIdentity {
+  readonly tokenHash: string
+  readonly email: string
+  readonly expiresAt: number
+}
+
 export interface AuthState {
   host?: AuthHost
   /** `$XDG_STATE_HOME/bigquery-plugin`, or a test's folder. */
   readonly stateDir: string
   /** Access tokens by alias; never written anywhere. */
   readonly tokens: Map<string, CachedToken>
+  /** Verified `tokeninfo` identities by alias for `token` mode; memory only, never holds the raw token. */
+  readonly tokenIdentities: Map<string, CachedTokenIdentity>
   /** Google's scope list from this process's latest refresh, by `alias|keyId` (design §3.1's second check). */
   readonly refreshed: Map<string, readonly string[]>
   /** A refresh token Google returned on a refresh, when one came back; memory only, for this process. */
@@ -78,6 +87,7 @@ export function authState(options: object, stateDir: string = stateDirOf()): Aut
   const state: AuthState = {
     stateDir,
     tokens: new Map(),
+    tokenIdentities: new Map(),
     refreshed: new Map(),
     rotated: new Map(),
     inflight: new Map(),
@@ -106,6 +116,7 @@ export const answerKey = (alias: string, keyId: string) => `${alias}|${keyId}`
 /** Forgets one alias's memory: a new sign-in, or a sign-out. */
 export function forgetAlias(state: AuthState, alias: string): void {
   state.tokens.delete(alias)
+  state.tokenIdentities.delete(alias)
   for (const key of [...state.refreshed.keys()]) if (key.startsWith(`${alias}|`)) state.refreshed.delete(key)
   for (const key of [...state.rotated.keys()]) if (key.startsWith(`${alias}|`)) state.rotated.delete(key)
   for (const key of [...state.inflight.keys()]) if (key.startsWith(`${alias}|`)) state.inflight.delete(key)

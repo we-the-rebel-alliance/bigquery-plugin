@@ -158,6 +158,7 @@ export async function prepareRead(context: ReadContext, request: ReadRequest, mo
       account: context.account,
       session: sessionHash(context.sessionID),
       now: context.ports.clock.now(),
+      via: context.via,
       ...(request.maxBytes !== undefined ? { requested: request.maxBytes } : {}),
     })
   }

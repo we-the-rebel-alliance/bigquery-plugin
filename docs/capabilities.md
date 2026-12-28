@@ -128,20 +128,23 @@ their normal read behaviour.
   event per job that finished in the read's window, with the statement type and what it billed. It is free and signals
   `bus`.
 - `bigquery.saved` is a personal snapshot source (`kind: snapshot`, `output: table`, `category: work`, `private: true`,
-  cost `metered` with no unit price): one saved query from the plugin's `savedQueries` option, run through the same
-  read path as `query`, capped and billed. Its scope's `queries` is the exact non-empty array of answers a person
-  confirms, `params.name` must be one of them and is bound to the host-verified `"bigquery.saved.name"` capability, and
-  the plugin locally refuses a name outside that scope or the configured `savedQueries` while running that saved query's
-  exact SQL. Each snapshot reports `cost.units` as exact measured bytes billed and `cost.usd_micros` as a list-price
-  estimate. `saved_list` is the bind-time read that lists them and honours a confirmed scope. Explicit empty, string,
-  unknown or missing scopes are refused before any provider call.
+  cost `metered` with no unit price, `dailyLimit: { limit: 16, unit: "gib" }`): one saved query from the plugin's
+  `savedQueries` option, run through the same read path as `query`, capped and billed. Its scope's `queries` is the
+  exact non-empty array of answers a person confirms, `params.name` must be one of them and is bound to the
+  host-verified `"bigquery.saved.name"` capability, and the plugin locally refuses a name outside that scope or the
+  configured `savedQueries` while running that saved query's exact SQL. Each account has a separate 16 GiB per-UTC-day
+  limit (overridable with `savedSource.dailyBytes`) persisted in the spend ledger. Each snapshot reports `cost.units` as
+  exact measured bytes billed and `cost.usd_micros` as a list-price estimate. `saved_list` is the bind-time read that
+  lists them and honours a confirmed scope. Explicit empty, string, unknown or missing scopes are refused before any
+  provider call.
 - `bigquery.query` is a personal snapshot source (`kind: snapshot`, `output: table`, `category: work`, `private: true`,
-  cost `metered` with no unit price): the app's own SQL, taken from the read's required `params` (`sql`, `project` and
-  `location`) instead of from the plugin's options. Its scope keys bind the exact opaque SQL text, including longer or
-  multiline statements, and the exact scalar project and location; all three are required and must match before any
-  provider call. It runs through the same read path as `query` and `saved_read`: a dry run, the statement-type check,
-  the expansion, the fence, the policy-tag rule and the byte cap all apply, and a statement that is not a read is
-  refused. The `querySource` option sets its byte cap and whether a query BigQuery cannot cache, such as one using
+  cost `metered` with no unit price, `dailyLimit: { limit: 16, unit: "gib" }`): the app's own SQL, taken from the
+  read's required `params` (`sql`, `project` and `location`) instead of from the plugin's options. Its scope keys bind
+  the exact opaque SQL text, including longer or multiline statements, and the exact scalar project and location; all
+  three are required and must match before any provider call. It runs through the same read path as `query` and
+  `saved_read`: a dry run, the statement-type check, the expansion, the fence, the policy-tag rule and the byte cap all
+  apply, and a statement that is not a read is refused. The `querySource` option sets its byte cap, its separate 16 GiB
+  per-UTC-day limit (persisted in the spend ledger), and whether a query BigQuery cannot cache, such as one using
   `CURRENT_DATE()`, may run.
 
 Eight actions are offered to an app: `bigquery.write`, `bigquery.export`, `bigquery.share`, `bigquery.delete`,
