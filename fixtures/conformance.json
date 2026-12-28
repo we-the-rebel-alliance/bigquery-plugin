@@ -34,8 +34,8 @@
     "ownerSwap": {
       "method": "events_list",
       "account": "work",
-      "previousOwner": "mailto:prev@example.test",
-      "nextOwner": "mailto:next@example.test",
+      "previousOwner": "mailto:<redacted:email>",
+      "nextOwner": "mailto:<redacted:email>",
       "code": "CURSOR_INVALID"
     }
   },
@@ -371,7 +371,7 @@
     ],
     "status": {
       "name": "bigquery",
-      "version": "0.0.0-beta.4",
+      "version": "0.0.8",
       "host": {
         "version": "2.6.7",
         "range": "2.6.7",

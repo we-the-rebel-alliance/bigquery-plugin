@@ -120,8 +120,8 @@ describe("dynamic accounts", () => {
     expect(second.label).toBe("Beta");
     expect(second.ownerId).toBe("mailto:beta@example.test");
     expect(second.problems).toEqual([]);
-    expect(options.accounts?.[first.alias]).toEqual({ mode: "interactive" });
-    expect(options.accounts?.["a111111111111"]).toEqual({ mode: "interactive" });
+    expect(options.accounts?.[first.alias]).toEqual({ mode: "interactive", level: "read" });
+    expect(options.accounts?.["a111111111111"]).toEqual({ mode: "interactive", level: "read" });
 
     // Handlers read live profiles immediately without restarting.
     const h = harness();
@@ -155,7 +155,7 @@ describe("dynamic accounts", () => {
     // Re-adding the removed alias with an allowed interactive profile succeeds cleanly.
     const readded = await controller.add({ alias: first.alias, profile: { mode: "interactive" } });
     expect(readded.alias).toBe(first.alias);
-    expect(options.accounts?.[first.alias]).toEqual({ mode: "interactive" });
+    expect(options.accounts?.[first.alias]).toEqual({ mode: "interactive", level: "read" });
     await controller.remove({ alias: first.alias });
     expect(options.accounts?.[first.alias]).toBeUndefined();
 

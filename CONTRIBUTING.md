@@ -40,6 +40,6 @@ getting started, guides, reference and development.
 
 Conventional commits, one change per pull request. `dist/index.js` is committed, so a tag install needs no build:
 regenerate it with `npm run bundle` and commit it; CI runs the bundle and `git diff --exit-code dist/`, so a stale
-bundle fails. `v0.0.0-beta.4` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of
+bundle fails. `v0.0.8` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of
 `master` starts `release.yml`, which checks the tag against `master` and the version before publishing the GitHub
 Release with the packed tarball, the conformance report and `SHA256SUMS`.

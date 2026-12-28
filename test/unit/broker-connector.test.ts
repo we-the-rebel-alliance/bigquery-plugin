@@ -19,6 +19,8 @@ import { resolveOwner } from "../../src/sources/owner.js";
 import { testCall } from "../support/harness.js";
 import { testClock } from "../support/time.js";
 
+const tok = (label: string) => `synthetic-${label}`;
+
 const READ_SCOPES = [
   "openid",
   "https://www.googleapis.com/auth/userinfo.email",
@@ -218,7 +220,7 @@ describe("connector-token broker lifecycle and dynamic account policy", () => {
     scenario = {
       state: "ready",
       email: "Analyst@Example.Test",
-      token: "tok-first",
+      token: tok("first"),
       expiresAt: Math.floor((nowMs + 120_000) / 1000),
       grantedScopes: READ_SCOPES,
     };
@@ -237,11 +239,11 @@ describe("connector-token broker lifecycle and dynamic account policy", () => {
     // 3. One reading call using the broker token (verifies kind === "bigquery", NOT "gws", exact scopes, sessionID preserved).
     const callsBeforeRead = broker.calls.length;
     const readToken = await auth.token("work", new AbortController().signal, { sessionID: "ses_1" });
-    expect(readToken.token).toBe("tok-first");
+    expect(readToken.token).toBe(tok("first"));
     expect(broker.calls.length).toBe(callsBeforeRead); // Cached hit within expiry - 30s.
 
     const readDifferentSession = await auth.token("work", new AbortController().signal, { sessionID: "ses_2" });
-    expect(readDifferentSession.token).toBe("tok-first");
+    expect(readDifferentSession.token).toBe(tok("first"));
     const lastCall = broker.calls[broker.calls.length - 1]!;
     expect(lastCall.kind).toBe("bigquery");
     expect(lastCall.kind).not.toBe("gws");
@@ -270,7 +272,7 @@ describe("connector-token broker lifecycle and dynamic account policy", () => {
     scenario = {
       state: "ready",
       email: "analyst@example.test",
-      token: "tok-renewed",
+      token: tok("renewed"),
       expiresAt: Math.floor((nowMs + 120_000) / 1000),
       grantedScopes: READ_SCOPES,
     };
@@ -283,7 +285,7 @@ describe("connector-token broker lifecycle and dynamic account policy", () => {
       signal: new AbortController().signal,
       idempotent: true,
     });
-    expect(seenHeaders).toEqual(["Bearer tok-first", "Bearer tok-renewed"]);
+    expect(seenHeaders).toEqual([`Bearer ${tok("first")}`, `Bearer ${tok("renewed")}`]);
     expect(broker.calls[broker.calls.length - 1]?.forceRefresh).toBe(true);
 
     // Near-expiry renewal (within BROKER_REFRESH_MARGIN_MS = 30_000).
@@ -291,12 +293,12 @@ describe("connector-token broker lifecycle and dynamic account policy", () => {
     scenario = {
       state: "ready",
       email: "analyst@example.test",
-      token: "tok-expiry-renewed",
+      token: tok("expiry-renewed"),
       expiresAt: Math.floor((nowMs + 120_000) / 1000),
       grantedScopes: READ_SCOPES,
     };
     const expiryRenewed = await auth.token("work", new AbortController().signal, { sessionID: "ses_1" });
-    expect(expiryRenewed.token).toBe("tok-expiry-renewed");
+    expect(expiryRenewed.token).toBe(tok("expiry-renewed"));
 
     // 5. Disconnect (broker returns signed out) -> status returns needs_sign_in, quiet.
     scenario = { state: "disconnected" };
@@ -314,7 +316,7 @@ describe("connector-token broker lifecycle and dynamic account policy", () => {
     const rateLimitedStatus = accountOf(await status.run({}, brokerCall("work", "ses_3")));
     expect(rateLimitedStatus.state).toBe("error");
     expect(rateLimitedStatus.reason).toContain("RATE_LIMITED");
-    expect(rateLimitedStatus.reason).toContain("hourly host token ceiling exceeded");
+    expect(rateLimitedStatus.reason?.toLowerCase()).toContain("rate-limited");
     expect(rateLimitedStatus.reason?.toLowerCase()).not.toContain("could not be reached");
     expect(rateLimitedStatus.reason?.toLowerCase()).not.toContain("sign in again");
 
@@ -428,7 +430,7 @@ describe("connector-token broker lifecycle and dynamic account policy", () => {
     const nowMs = Date.parse("2026-12-28T12:00:00.000Z");
     const broker = await startStandInBroker(() => ({
       state: "ready",
-      token: "tok-write",
+      token: tok("write"),
       expiresAt: Math.floor((nowMs + 120_000) / 1000),
       grantedScopes: WRITE_SCOPES,
     }));

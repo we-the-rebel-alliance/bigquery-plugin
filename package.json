@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/bigquery-plugin",
-  "version": "0.0.0-beta.4",
+  "version": "0.0.8",
   "private": true,
   "description": "BigQuery's REST API as OpenCode tools: datasets, tables, capped queries, saved results and planned changes",
   "keywords": [
@@ -85,6 +85,37 @@
       "profile": {
         "$ref": "#/options/properties/accounts/additionalProperties"
       },
+      "dynamicProfile": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "mode": {
+            "type": "string",
+            "enum": [
+              "interactive",
+              "broker"
+            ],
+            "default": "interactive",
+            "description": "interactive signs in through OpenCode; broker fetches short-lived tokens from the host connector-token broker."
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "read",
+              "write"
+            ],
+            "default": "read",
+            "description": "Access level for the added account, bounded by the first configured account."
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Optional subset of scopes allowed on the first configured account."
+          }
+        }
+      },
       "owner": "mailto"
     },
     "egress": {
@@ -124,10 +155,11 @@
                 "type": "string",
                 "enum": [
                   "interactive",
-                  "token"
+                  "token",
+                  "broker"
                 ],
                 "default": "interactive",
-                "description": "interactive signs in through OpenCode; token reads a short-lived access token from an environment variable."
+                "description": "interactive signs in through OpenCode; token reads a short-lived access token from an environment variable; broker fetches short-lived tokens from the host connector-token broker."
               },
               "level": {
                 "type": "string",
@@ -2574,7 +2606,7 @@
     "@opencode/plugin": "2.6.7",
     "@opencode/sdk": "2.6.7",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.0.0-beta.8",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.1",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vitest": "5.0.5",

@@ -189,7 +189,7 @@ export function accountsOf(
 /** The dataset id pattern, re-exported for the fence. */
 export { DATASET_ID };
 
-const EXAMPLE = `"plugins": [{ "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.0-beta.4", "options": { "access": "ask-changes" } }]`;
+const EXAMPLE = `"plugins": [{ "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.8", "options": { "access": "ask-changes" } }]`;
 
 const SAVED_PROTO_KEY = "__proto__";
 
