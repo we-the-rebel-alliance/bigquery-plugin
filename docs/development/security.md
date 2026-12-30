@@ -72,7 +72,7 @@ ambiguous dispatch or invalid measured usage stays reserved and is surfaced as u
 
 ## Sources and personal data
 
-All six sources are `private: true` and classify as `work`: BigQuery job history, catalog metadata and the query-result
+All six sources are `private: true` and classify as `work`: BigQuery job history, catalogue metadata and the query-result
 snapshots can hold personal or mixed data. `bigquery.jobs` is bound by the account and scope's projects.
 `bigquery.datasets` lists datasets only for its exact confirmed projects scope, `bigquery.tables` and
 `bigquery.routines` list only for their exact confirmed project.dataset paths scope, and all three skip objects outside
