@@ -66,30 +66,35 @@ deny rules always apply, `ask-changes` asks before each mutating method, and `re
 
 ## Changes: plan, then commit
 
-Never run a change through `query`: it refuses DML, DDL, DCL and scripts. Plan it with the planner for its class:
+Never run a change through `query`: it refuses DML, DDL, DCL and scripts. There are eight declared actions, each with a
+planner that previews and a commit that spends the plan once:
 
-| Planner | For | Commit |
-|---|---|---|
-| `plan_write` | DML, DDL and anything that changes an object | `write` |
-| `plan_export` | EXPORT DATA, or a copy that leaves the account's own dataset | `export` |
-| `plan_share` | GRANT, REVOKE, row access policies, authorised views | `share` |
-| `plan_delete` | DROP, DELETE, TRUNCATE, a replace, or a script | `delete` |
-| `plan_admin` | reservations, capacity, assignments, connections, IAM | `admin` |
-| `plan_cancel` | stop a running job this plugin started | `cancel` |
-| `plan_save` | write a finished job's rows to a local file | `save` |
-| `plan_revoke` | clear one alias's local BigQuery sign-in state | `revoke` |
+| Action | Planner | For | Commit |
+|---|---|---|---|
+| `bigquery.write` | `plan_write` | DML, DDL and anything that changes an object | `write` |
+| `bigquery.export` | `plan_export` | EXPORT DATA, or a copy that leaves the account's own dataset | `export` |
+| `bigquery.share` | `plan_share` | GRANT, REVOKE, row access policies, authorised views | `share` |
+| `bigquery.delete` | `plan_delete` | DROP, DELETE, TRUNCATE, a replace, or a script | `delete` |
+| `bigquery.admin` | `plan_admin` | reservations, capacity, assignments, connections, IAM | `admin` |
+| `bigquery.cancel` | `plan_cancel` | stop a running job this plugin started | `cancel` |
+| `bigquery.save` | `plan_save` | write a finished job's rows to a local file | `save` |
+| `bigquery.revoke` | `plan_revoke` | clear one alias's local BigQuery sign-in state | `revoke` |
+
+`plan_query` and `run_query` stay outside the eight actions: they are the read-class preview and commit pair for a
+read the byte cap cannot bound.
 
 1. The planner dry-runs the statement and answers a preview: the exact SQL, parameters, project, location, statement
    type, targets, referenced objects, export URI or grant roles and members, bytes, cost, cap and budget. Nothing runs.
    An admin preview shows the same fields and its reason.
-2. Show the person that preview and get their go-ahead. Under `ask-changes` or a user ask rule the host asks before
-   the commit; `write`, `export`, `share`, `delete`, `admin` and `cancel` still carry the confirmation marker, and a
-   host-signed single-use grant can only authorise one exact call.
+2. Show the person that preview and get their go-ahead. Each commit declares the confirmation marker `effect: "ask"`:
+   under `ask-changes` or a user ask rule the host asks before it; under the default `all` the person's ask and deny
+   rules apply, and `read-only` refuses mutating methods. A host-signed single-use grant can only authorise one exact
+   call.
 3. Commit with the method the plan names and only its `planId`: `write({ planId })`, `delete({ planId })`, and so on.
    The commit re-runs the dry run, refuses `PLAN_CHANGED` if the statement, its targets, its references, a referenced
    view, materialized view or routine version, its location, its budget or its estimate moved, then runs it at the
-   plan's cap. A plan commits once, as the account that made it, within 15 minutes. The commit answers the action's `output` beside
-   `trust`: inside `output` are the job, its cost and what the change did.
+   plan's cap. A plan commits once, as the account that made it, within 15 minutes. The commit answers the action's
+   `output` beside `trust`: inside `output` are the job, its cost and what the change did.
 
 A script needs an explicit `maxBytes`. An admin plan needs a `reason` unless the plugin's admin option says otherwise.
 A save plan names the file and format; its commit writes the rows. A cancel plan names the job; its commit stops it.
@@ -100,23 +105,34 @@ local. None is reversible, and previews change nothing.
 
 ## Sources
 
-Apps read this plugin through six declared personal sources, all `private: true` with category `work`.
+Apps read this plugin through six declared personal sources, all `private: true` with category `work`:
+
+| Source | Kind | Read method | Returns | Cost and scope |
+|---|---|---|---|---|
+| `bigquery.jobs` | events | `events_list` | finished jobs, oldest first, with the `bus` signal | free; confirmed `projects` scope or the account's billing project |
+| `bigquery.datasets` | snapshot | `datasets_read` | datasets of each confirmed project as a `list` | free; exact `projects` scope of up to 20 project ids |
+| `bigquery.tables` | snapshot | `tables_read` | tables of each confirmed dataset as a `list` | free; exact `datasets` scope of up to 20 project.dataset paths |
+| `bigquery.routines` | snapshot | `routines_read` | routines of each confirmed dataset as a `list` | free; exact `datasets` scope of up to 20 project.dataset paths |
+| `bigquery.saved` | snapshot | `saved_read` | one saved query's result as a `table` | metered; confirmed `queries` scope and host-verified `"bigquery.saved.name"` |
+| `bigquery.query` | snapshot | `query_read` | the app's SQL as a `table` | metered; exact `sql`, `project` and `location` params and scope |
+
 `bigquery.jobs` is an events feed of the jobs this account finished, with the `bus` signal. `bigquery.datasets`,
 `bigquery.tables` and `bigquery.routines` are free `list` snapshots over an exact confirmed scope of up to 20 projects
 or project.dataset paths; they skip objects outside the account's dataset fence and answer at most 50 items.
-`bigquery.saved` takes
-`params.name` for one saved query and requires a confirmed `queries` scope, an exact non-empty array of configured saved
-query names; the name is bound to the host-verified `"bigquery.saved.name"` capability, the plugin refuses a name outside
-the scope or configured saved queries, and `saved_list` honours the same scope when it is given. `bigquery.query` runs
-the app's own SQL and requires required `sql`, `project` and `location` params plus a confirmed scope pinning the exact
-opaque SQL text and exact scalar project and location; a missing key, array, string, extra key, broader value or
-different value is refused before any provider call, and account billing defaults never replace them. Both billed
-snapshots go through the same guards as `query`: the dry run, the fence, the policy-tag rule and the byte cap.
-`bigquery.query` and `bigquery.saved` answer the `table` shape, at most 8 columns and 100 rows, and answer
-`TOO_LARGE` or `UNAVAILABLE` rather than silently cut or wait past about 23 seconds for their job. Both sources declare
-`cost.class: "metered"` with unknown unit price; the answer's `cost.units` reports exact measured bytes billed and
-`cost.usd_micros` a list-price estimate, never a floored TiB count. `saved_read` and `query_read` are confirmation
-sensitive; `ask-changes` asks before them only when a user rule says so, and they are not actions.
+`bigquery.saved` takes `params.name` for one saved query and requires a confirmed `queries` scope, an exact non-empty
+array of configured saved query names; the name is bound to the host-verified `"bigquery.saved.name"` capability, the
+plugin refuses a name outside the scope or configured saved queries, and `saved_list` honours the same scope when it is
+given. `bigquery.query` runs the app's own SQL and requires the required `sql`, `project` and `location` params plus a
+confirmed scope pinning the exact opaque SQL text and exact scalar project and location; a missing key, array, string,
+extra key, broader value or different value is refused before any provider call, and account billing defaults never
+replace them. Both billed snapshots go through the same guards as `query`: the dry run, the fence, the policy-tag rule
+and the byte cap. `bigquery.query` and `bigquery.saved` answer the `table` shape, at most 8 columns and 100 rows, and
+answer `TOO_LARGE` or `UNAVAILABLE` rather than silently cut or wait past about 23 seconds for their job. Both sources
+declare `cost.class: "metered"` with unknown unit price and a separate 16 GiB per-account UTC-day limit persisted in the
+spend ledger; the answer's `cost.units` reports exact measured bytes billed and `cost.usd_micros` a list-price estimate,
+never a floored TiB count. `saved_read` and `query_read` are read-class methods and are not among the eight actions;
+under the default `access: "all"` they run without a prompt unless a user ask or deny rule covers them, `ask-changes`
+asks before mutating methods only, and `read-only` allows reads.
 
 ## Cost
 

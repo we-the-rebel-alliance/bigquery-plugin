@@ -46,7 +46,8 @@ const CI = ".github/workflows/ci.yml";
 const DOCS = ".github/workflows/docs.yml";
 const RELEASE = ".github/workflows/release.yml";
 const REUSABLE = "we-the-rebel-alliance/.github/.github/workflows";
-// The release workflow's commit of we-the-rebel-alliance/.github; the CI-class workflows are called at master.
+// The reviewed workflow commits of we-the-rebel-alliance/.github. The repository check follows master.
+const PLUGIN_CI_PIN = "b05dc2ef3d171ecce412b4bae157f82f879744ac";
 const RELEASE_PIN = "676c58ee37ae4d3661ffca68150f37bfe84adabc";
 
 /** The `run` scripts of a workflow's steps, in order across its jobs. */
@@ -117,7 +118,7 @@ describe("repository style", () => {
     );
     expect(pins.length, "no install line pins a release tag").toBeGreaterThan(0);
     for (const { path, pin } of pins) expect(pin, `${path} pins ${pin}`).toBe(expected);
-    const heading = read("CHANGELOG.md").match(/^## (\d+\.\d+\.\d+(?:-beta(?:\.\d+)?)?) \(/m);
+    const heading = read("CHANGELOG.md").match(/^## \[(\d+\.\d+\.\d+(?:-beta(?:\.\d+)?)?)\] - \d{4}-\d{2}-\d{2}$/m);
     expect(heading?.[1], "the changelog's newest section").toBe(version);
   });
 
@@ -128,7 +129,7 @@ describe("repository style", () => {
     expect(ci).toContain("\n  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}\n");
     const jobs = workflow(CI).jobs ?? {};
     expect(jobs.plugin?.uses, "ci.yml does not call the reusable plugin CI").toBe(
-      `${REUSABLE}/reusable-plugin-ci.yml@master`,
+      `${REUSABLE}/reusable-plugin-ci.yml@${PLUGIN_CI_PIN}`,
     );
     expect(jobs.plugin?.with).toEqual({ runner: "boxd-public", install: true, "opencode-version": "2.6.7" });
     expect(jobs.pack?.steps?.map((step) => step.run), "ci.yml does not keep the pack stage").toContain("npm run pack");
@@ -232,10 +233,10 @@ describe("repository style", () => {
     expect(existsSync(new URL(".github/CODEOWNERS", REPO)), "CODEOWNERS is missing").toBe(true);
   });
 
-  test("the package is private, version 0.0.9, and its description is in house style", () => {
+  test("the package is private, version 0.0.10, and its description is in house style", () => {
     const pkg = JSON.parse(read("package.json")) as { private?: boolean; description?: string; version?: string };
     expect(pkg.private, "package.json is not private").toBe(true);
-    expect(pkg.version, "the package is not 0.0.9").toBe("0.0.9");
+    expect(pkg.version, "the package is not 0.0.10").toBe("0.0.10");
     const description = pkg.description ?? "";
     expect(description, "the description is empty").not.toBe("");
     expect(description.length, "the description is longer than 120 characters").toBeLessThanOrEqual(120);

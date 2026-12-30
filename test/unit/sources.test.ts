@@ -448,7 +448,7 @@ describe("sources", () => {
       manifest: h.manifest,
       ports: h.ports,
       options: h.options,
-      version: "0.0.9",
+      version: "0.0.10",
       hostVersion: "2.6.7",
       accountProblems: [],
       revokeAccount: async (alias) => {

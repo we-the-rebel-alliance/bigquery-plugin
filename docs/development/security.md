@@ -44,7 +44,7 @@ A change is a free dry run, a preview and a plan the person confirms:
    `opencode/plugin-data/bigquery/execution.sqlite` inside the user's data folder (`$XDG_DATA_HOME`, otherwise
    `~/.local/share`), readable only by that user's account. It holds the whole preview, with query text and names and
    whatever the question shortens, and no sign-in token or key. A plan can be committed for 15 minutes, including after
-   a restart, and the commit asks as always; a preview's content is deleted when its commit ends, or at the next preview
+   a restart, and the commit follows the access level and the person's OpenCode rules; a preview's content is deleted when its commit ends, or at the next preview
    or start after its 15 minutes if nobody commits it; its ids and times and the answer of a successful commit stay for
    at least seven days, and a commit with an unknown outcome stays on record without the content, so nothing is sent
    twice;

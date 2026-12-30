@@ -63,7 +63,8 @@ person's OpenCode ask or deny rules still apply through the permission gate. To 
 `ask-changes` asks before each method that changes something (any non-read class and any method that commits a plan,
 including `run_query`), while reads stay allowed. `read-only` refuses mutating methods and runs reads only. A method
 `effect: "deny"` turns it off at every level. The billed reads and commits still declare `effect: "ask"` to mark them
-as confirmation-sensitive; the host prompt comes from the access level or the person's own ask or deny rule.
+as confirmation-sensitive; the marker does not itself prompt under `all`, and a prompt comes from `ask-changes` for
+mutating methods or from the person's own ask or deny rule.
 
 ### A tighter cap and a daily budget
 

@@ -1,7 +1,7 @@
 # Keeping the bill small
 
-Every query bills the person's Google Cloud project. The plugin's guards bound what a single call may cost, ask before a
-billed read, reserve a budget atomically, and record what Google measured.
+Every query bills the person's Google Cloud project. The plugin's guards bound what a single call may cost, apply the
+access level and the person's ask or deny rules, reserve a budget atomically, and record what Google measured.
 
 ## The cap on a job
 
@@ -26,11 +26,12 @@ or deny rule always applies. A plan whose references, view, materialized view or
 changed is refused before a job runs.
 
 Permissions are allowed by default under `access: "all"`; set `access: "ask-changes"` to ask before each mutating
-method, or add an OpenCode ask or deny rule for a billed read. The billed reads `query`, `profile`, `table` (its paid
-`partitions` option), `search`, `saved_read` and `query_read` declare the confirmation marker `effect: "ask"`, and the
-uncharged metadata methods (`list`, `jobs`, `job`, `estimate`, `saved_list`, `status` and the free planners) do not. Use
-the free previews before a paid read: `estimate` for SQL, `saved_list` for saved queries, and a planner for any change.
-A preview never spends.
+method, add an OpenCode ask or deny rule for a billed read, or set `access: "read-only"` to refuse mutating methods. The
+billed reads `query`, `profile`, `table` (its paid `partitions` option), `search`, `saved_read` and `query_read` declare
+the confirmation marker `effect: "ask"`, and the uncharged metadata methods (`list`, `jobs`, `job`, `estimate`,
+`saved_list`, `status` and the free planners) do not. The marker does not itself prompt under `all`: a prompt comes from
+`ask-changes` for mutating methods or from the person's own ask or deny rule. Use the free previews before a paid read:
+`estimate` for SQL, `saved_list` for saved queries, and a planner for any change. A preview never spends.
 
 ## Estimate first
 
