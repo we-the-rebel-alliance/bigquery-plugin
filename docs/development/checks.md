@@ -38,7 +38,8 @@ python3 -m venv .venv
 
 ## What CI runs
 
-`.github/workflows/ci.yml` calls the org's reusable plugin CI at `@master` (`we-the-rebel-alliance/.github`):
+`.github/workflows/ci.yml` calls the org's reusable plugin CI pinned to commit
+`b05dc2ef3d171ecce412b4bae157f82f879744ac` (`we-the-rebel-alliance/.github`):
 
 1. `plugin` runs `reusable-plugin-ci.yml` on `boxd-public`: `check` (lint, typecheck, the committed bundle, the tests,
    `plugin-kit check` and the generated-docs check), `docs` (`mkdocs build --strict`), `actionlint`, and `install` (the

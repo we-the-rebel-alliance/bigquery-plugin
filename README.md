@@ -105,10 +105,10 @@ Show only the scopes the current connection requests, then the scopes the provid
 
 ```sh
 # 1. Install (OpenCode 2.6.7 supported target)
-opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.9
+opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.10
 
 # 2. Name the billing project in opencode.json
-#    { "plugins": [ { "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.9",
+#    { "plugins": [ { "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.10",
 #                     "options": { "accounts": { "default": { "billingProject": "my-project-1234" } } } } ] }
 
 # 3. Start OpenCode, sign in, then ask
@@ -125,46 +125,9 @@ opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.9
 
 The rendered site is <https://we-the-rebel-alliance.github.io/bigquery-plugin/>.
 
-## Development
-
-Node.js 24 and npm; there are no runtime dependencies.
-
-```sh
-npm ci --ignore-scripts   # development tooling only
-npm run check             # every stage CI runs, in order
-npm test                  # the unit tests and the real-host skill test
-```
-
-`npm run check` runs biome, actionlint, the typecheck, the bundle, the unit tests, the generated-docs check,
-`plugin-kit check` and the pack check. `dist/index.js` is committed, so run `npm run bundle` and commit the result when
-the source moves.
-
-The docs site builds with the same command CI runs:
-
-```sh
-python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
-.venv/bin/mkdocs build --strict
-```
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for the full loop, and [AGENTS.md](AGENTS.md) for an agent working here.
-
-## Release
-
-`v0.0.9` is a release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
-`.github/workflows/release.yml`: it checks that the tag is on `master` and is `v` followed by the version in
-`package.json`, and publishes a GitHub Release with the packed tarball, the conformance report and `SHA256SUMS`.
-Releases are not published to npm; a consumer pins the tag, as `github:we-the-rebel-alliance/bigquery-plugin#v0.0.9`
-does.
-
-## Licence
-
-MIT. See [LICENSE](LICENSE); [NOTICE](NOTICE) lists the code bundled into `dist/`.
-
-## Reference
+## Capabilities
 
 The plugin's declared surface, generated from the manifest.
-
-### Capabilities
 
 <!-- generated:capabilities -->
 ### Methods
@@ -239,7 +202,7 @@ The plugin's declared surface, generated from the manifest.
 `rpc.bigquery.changed`
 <!-- /generated:capabilities -->
 
-### Errors
+## Errors
 
 Every failure reads `CODE: What happened. Next step: What to do.` A status and a probe answer never carry a credential;
 a reason is redacted and cut to one line.
@@ -270,3 +233,38 @@ a reason is redacted and cut to one line.
 | `OPTIONS_INVALID` | the plugin's options do not match their schema |
 | `UNAVAILABLE` | the provider could not be reached |
 <!-- /generated:errors -->
+
+## Development
+
+Node.js 24 and npm; there are no runtime dependencies.
+
+```sh
+npm ci --ignore-scripts   # development tooling only
+npm run check             # every stage CI runs, in order
+npm test                  # the unit tests and the real-host skill test
+```
+
+`npm run check` runs biome, actionlint, the typecheck, the bundle, the unit tests, the generated-docs check,
+`plugin-kit check` and the pack check. `dist/index.js` is committed, so run `npm run bundle` and commit the result when
+the source moves.
+
+The docs site builds with the same command CI runs:
+
+```sh
+python3 -m venv .venv && .venv/bin/pip install -r docs/requirements.txt
+.venv/bin/mkdocs build --strict
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for the full loop, and [AGENTS.md](AGENTS.md) for an agent working here.
+
+## Release
+
+`v0.0.10` is a release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
+`.github/workflows/release.yml`: it checks that the tag is on `master` and is `v` followed by the version in
+`package.json`, and publishes a GitHub Release with the packed tarball, the conformance report and `SHA256SUMS`.
+Releases are not published to npm; a consumer pins the tag, as `github:we-the-rebel-alliance/bigquery-plugin#v0.0.10`
+does.
+
+## Licence
+
+MIT. See [LICENSE](LICENSE); [NOTICE](NOTICE) lists the code bundled into `dist/`.
