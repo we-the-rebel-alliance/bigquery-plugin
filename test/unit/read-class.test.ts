@@ -196,7 +196,7 @@ describe("plan_query and run_query", () => {
     }
   });
 
-  test("every commit asks on every route, a declined ask refuses, and save, cancel and revoke still obey an ask", async () => {
+  test("every commit obeys a declined permission ask, and save, cancel and revoke still run when allowed", async () => {
     const cases = [
       { preview: "plan_write", commit: "write", input: { sql: `CREATE TABLE \`${PROJECT}.sales.copy\` (id INT64)` } },
       { preview: "plan_export", commit: "export", input: { sql: EXPORT } },
@@ -257,7 +257,7 @@ describe("plan_query and run_query", () => {
     }
   });
 
-  test("admin, delete, export, save, share and write run once when approved through the host question and replay without running again", async () => {
+  test("admin, delete, export, save, share and write run once when approved under ask-changes and replay without running again", async () => {
     const cases = [
       { preview: "plan_admin", commit: "admin", input: { sql: `CREATE RESERVATION \`${PROJECT}.us.daily\``, reason: "example-reason" } },
       { preview: "plan_delete", commit: "delete", input: { sql: `DELETE FROM \`${PROJECT}.sales.orders\` WHERE order_id = 1` } },

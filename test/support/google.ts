@@ -213,6 +213,19 @@ function answer(request: Recorded, options: FakeGoogleOptions, dryRuns: { count:
       schema: { fields: FIELDS },
     });
   }
+  if (method === "GET" && path === `/projects/${PROJECT}/datasets/${DATASET}/routines`) {
+    return json({
+      routines: [
+        {
+          routineReference: { projectId: PROJECT, datasetId: DATASET, routineId: "routine_fn" },
+          routineType: "SCALAR_FUNCTION",
+          language: "SQL",
+          arguments: [{ name: "x", dataType: { typeKind: "INT64" } }],
+        },
+      ],
+      totalItems: 1,
+    });
+  }
   const routine = /^\/projects\/[^/]+\/datasets\/[^/]+\/routines\/([^/]+)$/.exec(path);
   if (method === "GET" && routine !== null) {
     return json({

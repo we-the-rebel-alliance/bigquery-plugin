@@ -42,7 +42,7 @@ python3 -m venv .venv
 
 1. `plugin` runs `reusable-plugin-ci.yml` on `boxd-public`: `check` (lint, typecheck, the committed bundle, the tests,
    `plugin-kit check` and the generated-docs check), `docs` (`mkdocs build --strict`), `actionlint`, and `install` (the
-   pushed commit installed into a real OpenCode 2.6.7). This beta workflow caller pins `opencode-version: "2.6.7"`.
+   pushed commit installed into a real OpenCode 2.6.7). This workflow caller pins `opencode-version: "2.6.7"`.
 2. `pack` installs the dependencies and runs `npm run pack`, the one stage of `npm run check` the reusable does not run.
 3. `docs` builds the site locally with `mkdocs build --strict`, then proves the built site carries the OpenMono faces,
    the OpenMono code font and no font host, so the repository's own check sees a docs job in this workflow.

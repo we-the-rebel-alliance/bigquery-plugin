@@ -13,8 +13,8 @@ Ask for the datasets in the billing project:
 The agent calls `list({ project: "my-project-1234" })`. With no project it lists the projects the account can see, with
 a dataset it lists that dataset's tables, and `kind: "routines"` lists the dataset's routines.
 
-To find a table by name or description, ask for it: `search({ project, query })` reads `INFORMATION_SCHEMA`, is
-billed at least 10 MB per view it reads, and asks before every call.
+To find a table by name or description, ask for it: `search({ project, query })` reads `INFORMATION_SCHEMA` and is
+billed at least 10 MB per view it reads.
 
 ## Look at a table
 
@@ -34,8 +34,8 @@ estimate (`costUsd` with `costBasis: "list-price-estimate"`), and whether the by
 
 > Run that.
 
-`query({ sql })` dry-runs the statement again, asks the person, then runs it under the account's byte cap (10 GiB by
-default) and a time limit, reserving the cap in the spend ledger first. The answer says what Google measured
+`query({ sql })` dry-runs the statement again, then runs it under the account's byte cap (10 GiB by default) and a
+time limit, reserving the cap in the spend ledger first. The answer says what Google measured
 (`bytesBilled`, `bytesProcessed`, `cacheHit`) beside the list-price estimate, and the agent reads that line back to the
 person when a query was large. If the outcome is uncertain or the ledger failed, check `jobs` and the ledger before
 another paid call; never retry automatically.

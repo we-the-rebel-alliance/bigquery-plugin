@@ -49,8 +49,8 @@ side by side.
 - **Shows a table before a query runs.** Its schema, partitioning, clustering, size, view SQL and a sample of rows.
 - **Prices a query before it runs.** A free dry run reports the bytes it would scan, the list-price estimate, and
   whether the byte cap bounds it.
-- **Runs a read under a cap.** Every job carries a byte cap and a time limit, billed reads ask before they run, and the
-  answer says what Google measured alongside a clearly marked list-price estimate.
+- **Runs a read under a cap.** Every job carries a byte cap and a time limit, and the answer says what Google measured
+  alongside a clearly marked list-price estimate.
 - **Saves a large result.** Rows over the inline limit go to a CSV, JSONL or Parquet file instead of the model.
 - **Plans every change.** A planner dry-runs the statement and answers a preview; the commit runs it once, as the
   account that planned it.
@@ -62,10 +62,10 @@ side by side.
 - **Not for:** the contract between a plugin and its host (`plugin-contract` holds that); Google Workspace
   (`gws-plugin` holds that) or the rest of Google Cloud; or a BigQuery client for other software to import. This
   repository is BigQuery's methods for OpenCode alone.
-- **Publishes:** a GitHub Release for each beta tag with the packed plugin tarball (manifest capabilities
-  version 2, on plugin-contract v0.8.1), its conformance report and `SHA256SUMS`; nothing to npm.
-- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.8.1, at commit `ac7885054679c116c4df5633dfd6a258063fd324`; OpenCode's `@opencode/plugin`
-  2.6.7 host API, with OpenCode 2.6.7 the supported beta target, `tested` empty, and
+- **Publishes:** a GitHub Release for each tag with the packed plugin tarball (manifest capabilities
+  version 2, on plugin-contract v0.8.3), its conformance report and `SHA256SUMS`; nothing to npm.
+- **Consumes:** `@we-the-rebel-alliance/plugin-contract` v0.8.3, at commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`; OpenCode's `@opencode/plugin`
+  2.6.7 host API, with OpenCode 2.6.7 the supported target, `tested` empty, and
   other versions starting and reporting untested status, refusing only when a required API is missing; and Google's
   BigQuery REST API v2 with OAuth 2.0, which carry no version pin.
 - **Run by:** the OpenCode hosts that install it, a person's OpenCode from the release tag; `deploy` does not run it,
@@ -75,7 +75,7 @@ side by side.
 
 Hosts can load `./package.json` and `./presentation.v1.json` from the installed package without starting the plugin.
 Use `./icon.svg`, `./icon-128.png` or `./icon-256.png` for the plugin. Supply your own product name, logo and theme through
-[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.8.1/docs/reference/presentation.md).
+[the presentation API](https://github.com/we-the-rebel-alliance/plugin-contract/blob/v0.8.3/docs/reference/presentation.md).
 The host chooses an available account method and verifies the selected account after approval.
 Show only the scopes the current connection requests, then the scopes the provider actually grants.
 
@@ -88,10 +88,13 @@ Show only the scopes the current connection requests, then the scopes the provid
 - **One sign-in per alias.** `bigquery` serves `default` and `bigquery-<alias>` serves any other, each with its own
   billing project, location, dataset fence and Read or Read and write level.
 - **A fence and a budget.** A dataset allow and deny list, a daily or per-session budget counted from what Google
-  billed plus atomically reserved pending caps, and an access level the person sets.
-- **Two personal snapshot sources.** `bigquery.saved` reads SQL the plugin's options name, scoped by an exact array of
-  saved query names and a host-verified name capability; `bigquery.query` reads SQL the app sends with each read,
-  bound by its exact opaque SQL text and exact project and location scope, through the same dry run, fence and cap. Both
+  billed plus atomically reserved pending caps, and an access level the person sets. Permissions are allowed by default
+  under `all`; the person adds OpenCode ask or deny rules, or sets `ask-changes` or `read-only`.
+- **Six personal sources.** `bigquery.jobs` is an events feed of finished jobs. `bigquery.datasets`, `bigquery.tables`
+  and `bigquery.routines` are free list snapshots over an exact confirmed project or dataset scope, filtered by the
+  account's dataset fence. `bigquery.saved` reads SQL the plugin's options name, scoped by an exact array of saved query
+  names and a host-verified name capability; `bigquery.query` reads SQL the app sends with each read, bound by its exact
+  opaque SQL text and exact project and location scope, through the same dry run, fence and cap. Both billed sources
   declare metered cost with unknown unit price, enforce separate 16 GiB per-account UTC-day limits persisted in the
   spend ledger (configurable via `savedSource.dailyBytes` and `querySource.dailyBytes`), and report exact measured bytes
   billed plus a list-price estimate.
@@ -101,11 +104,11 @@ Show only the scopes the current connection requests, then the scopes the provid
 ## 30-second start
 
 ```sh
-# 1. Install (OpenCode 2.6.7 supported beta target)
-opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.8
+# 1. Install (OpenCode 2.6.7 supported target)
+opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.9
 
 # 2. Name the billing project in opencode.json
-#    { "plugins": [ { "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.8",
+#    { "plugins": [ { "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.9",
 #                     "options": { "accounts": { "default": { "billingProject": "my-project-1234" } } } } ] }
 
 # 3. Start OpenCode, sign in, then ask
@@ -147,10 +150,10 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full loop, and [AGENTS.md](AGENTS
 
 ## Release
 
-`v0.0.8` is a beta release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
+`v0.0.9` is a release for OpenCode 2.6.7. An annotated tag `v<version>` on a green commit of `master` starts
 `.github/workflows/release.yml`: it checks that the tag is on `master` and is `v` followed by the version in
 `package.json`, and publishes a GitHub Release with the packed tarball, the conformance report and `SHA256SUMS`.
-Releases are not published to npm; a consumer pins the tag, as `github:we-the-rebel-alliance/bigquery-plugin#v0.0.8`
+Releases are not published to npm; a consumer pins the tag, as `github:we-the-rebel-alliance/bigquery-plugin#v0.0.9`
 does.
 
 ## Licence
@@ -185,6 +188,9 @@ The plugin's declared surface, generated from the manifest.
 | `saved_read` | read | optional | `bigquery.jobs.query`, `bigquery.jobs.getQueryResults`, `bigquery.routines.get`, `bigquery.rowAccessPolicies.list`, `bigquery.tabledata.list`, `bigquery.tables.get` |
 | `saved_list` | read | optional | `bigquery.jobs.queryEstimate`, `bigquery.jobs.query` |
 | `query_read` | read | optional | `bigquery.jobs.cancel`, `bigquery.jobs.get`, `bigquery.jobs.getQueryResults`, `bigquery.jobs.insert`, `bigquery.routines.get`, `bigquery.rowAccessPolicies.list`, `bigquery.tabledata.list`, `bigquery.tables.get` |
+| `datasets_read` | read | optional | `bigquery.datasets.list` |
+| `tables_read` | read | optional | `bigquery.tables.list` |
+| `routines_read` | read | optional | `bigquery.routines.list` |
 | `plan_write` | read | optional | `bigquery.jobs.insert` |
 | `plan_export` | read | optional | `bigquery.jobs.insert` |
 | `plan_share` | read | optional | `bigquery.jobs.insert` |
@@ -209,6 +215,9 @@ The plugin's declared surface, generated from the manifest.
 | Source | Kind | Reads or output | Method | Category | Private | Operations | Cost |
 |---|---|---|---|---|---|---|---|
 | `bigquery.jobs` | events | `x-bigquery/job` | `events_list` | work | true | `bigquery.jobs.list` | free |
+| `bigquery.datasets` | snapshot | `list` | `datasets_read` | work | true | `bigquery.datasets.list` | free |
+| `bigquery.tables` | snapshot | `list` | `tables_read` | work | true | `bigquery.tables.list` | free |
+| `bigquery.routines` | snapshot | `list` | `routines_read` | work | true | `bigquery.routines.list` | free |
 | `bigquery.saved` | snapshot | `table` | `saved_read` | work | true | `bigquery.jobs.query`, `bigquery.jobs.getQueryResults`, `bigquery.routines.get`, `bigquery.rowAccessPolicies.list`, `bigquery.tabledata.list`, `bigquery.tables.get` | metered |
 | `bigquery.query` | snapshot | `table` | `query_read` | work | true | `bigquery.jobs.cancel`, `bigquery.jobs.get`, `bigquery.jobs.getQueryResults`, `bigquery.jobs.insert`, `bigquery.routines.get`, `bigquery.rowAccessPolicies.list`, `bigquery.tabledata.list`, `bigquery.tables.get` | metered |
 

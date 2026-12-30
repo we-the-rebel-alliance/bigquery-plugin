@@ -68,7 +68,7 @@ export function changeHandlers(deps: HandlerDeps): Record<string, MethodHandler>
     run: mapped(async (input, call) => planQuery(input as unknown as PlanInput, withCall(deps, call))),
   };
   handlers["run_query"] = {
-    description: "Run an uncapped-read plan by its planId, with the plan's cap and short time limit. It is a read-class ask: the host asks for fresh confirmation on every route.",
+    description: "Run an uncapped-read plan by its planId, with the plan's cap and short time limit. It is a read-class commit; ask-changes and user ask rules prompt first.",
     input: { type: "object", properties: {}, additionalProperties: false },
     output: QUERY_OUTPUT,
     run: mapped(async (_input, call) => {

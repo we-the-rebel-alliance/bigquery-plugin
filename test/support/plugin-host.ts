@@ -20,6 +20,7 @@ export interface AssertRecord {
   readonly action: string;
   readonly resources: readonly string[];
   readonly save?: readonly string[];
+  readonly metadata?: Readonly<Record<string, unknown>>;
 }
 
 export interface PluginHostOptions {

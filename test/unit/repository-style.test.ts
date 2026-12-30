@@ -232,10 +232,10 @@ describe("repository style", () => {
     expect(existsSync(new URL(".github/CODEOWNERS", REPO)), "CODEOWNERS is missing").toBe(true);
   });
 
-  test("the package is private, version 0.0.8, and its description is in house style", () => {
+  test("the package is private, version 0.0.9, and its description is in house style", () => {
     const pkg = JSON.parse(read("package.json")) as { private?: boolean; description?: string; version?: string };
     expect(pkg.private, "package.json is not private").toBe(true);
-    expect(pkg.version, "the package is not 0.0.8").toBe("0.0.8");
+    expect(pkg.version, "the package is not 0.0.9").toBe("0.0.9");
     const description = pkg.description ?? "";
     expect(description, "the description is empty").not.toBe("");
     expect(description.length, "the description is longer than 120 characters").toBeLessThanOrEqual(120);
@@ -305,10 +305,10 @@ describe("repository style", () => {
     expect(read("mkdocs.yml"), "mkdocs.yml names a font host").not.toMatch(fontHost);
   });
 
-  test("the contract pin, lockfile, installed package and notice name v0.8.1 at its commit over https", () => {
-    const tag = "v0.8.1";
-    const version = "0.8.1";
-    const commit = "ac7885054679c116c4df5633dfd6a258063fd324";
+  test("the contract pin, lockfile, installed package and notice name v0.8.3 at its commit over https", () => {
+    const tag = "v0.8.3";
+    const version = "0.8.3";
+    const commit = "cccf84a31421717b335bde9f7d06bf86e5a863ec";
     const name = "@we-the-rebel-alliance/plugin-contract";
     const url = "git+https://github.com/we-the-rebel-alliance/plugin-contract.git";
     const pkg = JSON.parse(read("package.json")) as { devDependencies?: Record<string, string> };
@@ -321,7 +321,7 @@ describe("repository style", () => {
     expect(entry?.version, "the lockfile names another contract version").toBe(version);
     expect(entry?.resolved, "the lockfile records another contract commit or URL").toBe(`${url}#${commit}`);
     const installed = JSON.parse(read(`node_modules/${name}/package.json`)) as { version?: string };
-    expect(installed.version, "the installed contract is not 0.8.1").toBe(version);
+    expect(installed.version, "the installed contract is not 0.8.3").toBe(version);
     expect(read("NOTICE"), "NOTICE does not name the installed contract").toContain(`## ${name} ${version} (MIT)`);
     for (const path of ["README.md", "docs/reference/contract.md"]) {
       const text = read(path);

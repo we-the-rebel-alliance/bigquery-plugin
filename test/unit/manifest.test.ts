@@ -1,4 +1,4 @@
-// The installed v2 declaration and the beta host gate: exact host, egress, counts, source privacy and action metadata.
+// The installed v2 declaration and the host gate: exact host, egress, counts, source privacy and action metadata.
 import { assertHost } from "@we-the-rebel-alliance/plugin-contract/register";
 import { describe, expect, test } from "vitest";
 import { manifest, packageFile } from "../../src/manifest.js";
@@ -6,8 +6,8 @@ import { GOOGLE_HOSTS } from "../../src/provider/endpoints.js";
 import { harness } from "../support/harness.js";
 
 describe("v2 manifest", () => {
-  test("the package is the v2 beta release with exact host support and Google-only egress", () => {
-    expect(packageFile.version).toBe("0.0.8");
+  test("the package is the v2 release with exact host support and Google-only egress", () => {
+    expect(packageFile.version).toBe("0.0.9");
     expect(manifest.version).toBe(2);
     expect(manifest.plugin.name).toBe("bigquery");
     expect(manifest.plugin.host).toEqual({ opencode: "2.6.7", tested: [] });
@@ -33,11 +33,16 @@ describe("v2 manifest", () => {
     expect(() => assertHost(partial as never, manifest)).toThrow(/UNAVAILABLE: bigquery needs .*ctx\.agent\.list/);
   });
 
-  test("keeps all 35 methods, 3 sources, 8 actions and 2 skills with the reviewed v2 metadata", () => {
-    expect(Object.keys(manifest.methods)).toHaveLength(35);
+  test("keeps all 38 methods, 6 sources, 8 actions and 2 skills with the reviewed v2 metadata", () => {
+    expect(Object.keys(manifest.methods)).toHaveLength(38);
     expect(manifest.methods["accounts_add"]).toMatchObject({ class: "admin", effect: "ask", accounts: "none" });
     expect(manifest.methods["accounts_remove"]).toMatchObject({ class: "admin", effect: "ask", accounts: "none" });
-    expect(manifest.sources.map((source) => source.id)).toEqual(["bigquery.jobs", "bigquery.saved", "bigquery.query"]);
+    expect(manifest.sources.map((source) => source.id)).toEqual(["bigquery.jobs", "bigquery.datasets", "bigquery.tables", "bigquery.routines", "bigquery.saved", "bigquery.query"]);
+    for (const id of ["bigquery.datasets", "bigquery.tables", "bigquery.routines"]) {
+      const source = manifest.sources.find((entry) => entry.id === id);
+      expect(source).toMatchObject({ kind: "snapshot", output: "list", private: true, category: "work", cost: { class: "free" } });
+      expect(source?.dailyLimit).toBeUndefined();
+    }
     expect(manifest.sources.find((source) => source.id === "bigquery.jobs")?.dailyLimit).toBeUndefined();
     expect(manifest.sources.find((source) => source.id === "bigquery.saved")?.dailyLimit).toEqual({ limit: 16, unit: "gib" });
     expect(manifest.sources.find((source) => source.id === "bigquery.query")?.dailyLimit).toEqual({ limit: 16, unit: "gib" });

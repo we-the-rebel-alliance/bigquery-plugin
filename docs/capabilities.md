@@ -25,6 +25,9 @@ The manifest's own declaration, then what each capability does. `plugin-kit docs
 | `saved_read` | read | optional | `bigquery.jobs.query`, `bigquery.jobs.getQueryResults`, `bigquery.routines.get`, `bigquery.rowAccessPolicies.list`, `bigquery.tabledata.list`, `bigquery.tables.get` |
 | `saved_list` | read | optional | `bigquery.jobs.queryEstimate`, `bigquery.jobs.query` |
 | `query_read` | read | optional | `bigquery.jobs.cancel`, `bigquery.jobs.get`, `bigquery.jobs.getQueryResults`, `bigquery.jobs.insert`, `bigquery.routines.get`, `bigquery.rowAccessPolicies.list`, `bigquery.tabledata.list`, `bigquery.tables.get` |
+| `datasets_read` | read | optional | `bigquery.datasets.list` |
+| `tables_read` | read | optional | `bigquery.tables.list` |
+| `routines_read` | read | optional | `bigquery.routines.list` |
 | `plan_write` | read | optional | `bigquery.jobs.insert` |
 | `plan_export` | read | optional | `bigquery.jobs.insert` |
 | `plan_share` | read | optional | `bigquery.jobs.insert` |
@@ -49,6 +52,9 @@ The manifest's own declaration, then what each capability does. `plugin-kit docs
 | Source | Kind | Reads or output | Method | Category | Private | Operations | Cost |
 |---|---|---|---|---|---|---|---|
 | `bigquery.jobs` | events | `x-bigquery/job` | `events_list` | work | true | `bigquery.jobs.list` | free |
+| `bigquery.datasets` | snapshot | `list` | `datasets_read` | work | true | `bigquery.datasets.list` | free |
+| `bigquery.tables` | snapshot | `list` | `tables_read` | work | true | `bigquery.tables.list` | free |
+| `bigquery.routines` | snapshot | `list` | `routines_read` | work | true | `bigquery.routines.list` | free |
 | `bigquery.saved` | snapshot | `table` | `saved_read` | work | true | `bigquery.jobs.query`, `bigquery.jobs.getQueryResults`, `bigquery.routines.get`, `bigquery.rowAccessPolicies.list`, `bigquery.tabledata.list`, `bigquery.tables.get` | metered |
 | `bigquery.query` | snapshot | `table` | `query_read` | work | true | `bigquery.jobs.cancel`, `bigquery.jobs.get`, `bigquery.jobs.getQueryResults`, `bigquery.jobs.insert`, `bigquery.routines.get`, `bigquery.rowAccessPolicies.list`, `bigquery.tabledata.list`, `bigquery.tables.get` | metered |
 
@@ -80,30 +86,33 @@ The manifest's own declaration, then what each capability does. `plugin-kit docs
 - `probe`: the signed-in account behind a source, owner included; reads no BigQuery content.
 - `list`: projects; a project's datasets; a dataset's tables or routines. Free.
 - `table`: a table's schema, partitioning, clustering, size and view SQL; an optional sample (free) or its partitions
-  (a billed, capped query). The method asks on every route because its partitions path can bill.
-- `search`: tables and columns by name or description, through `INFORMATION_SCHEMA`. Billed at least 10 MB per view;
-  asks on every route.
+  (a billed, capped query). Its partitions path can bill.
+- `search`: tables and columns by name or description, through `INFORMATION_SCHEMA`. Billed at least 10 MB per view.
 - `estimate`: a free dry run: the statement type, referenced objects, bytes, list-price estimate, and whether the byte
   cap bounds it. Uncharged, and reports `costBasis: "list-price-estimate"`.
-- `query`: SELECT or ASSERT under the byte cap, after a dry run. Billed; asks on every route.
+- `query`: SELECT or ASSERT under the byte cap, after a dry run. Billed.
 - `job`: one job's state, valid measured bytes and errors, and a page of its results. Free. A finished plugin job
   settles its ledger reservation; an invalid or missing measured byte count is reported as uncertain.
 - `jobs`: this account's recent jobs. Free.
 - `profile`: one aggregate query (nulls, distinct, min, max, quartiles, top values) over a table or a SELECT. Billed
-  and capped; asks on every route.
+  and capped.
 - `events_list`: the `bigquery.jobs` source: this account's finished jobs, oldest first, from a cursor.
-- `saved_read`: the `bigquery.saved` source: one saved query's result as the `table` shape. Billed; asks on every
-  route.
+- `datasets_read`: the `bigquery.datasets` source: the datasets of each confirmed project, as a free `list` snapshot.
+- `tables_read`: the `bigquery.tables` source: the tables of each confirmed project.dataset, as a free `list` snapshot.
+- `routines_read`: the `bigquery.routines` source: the routines of each confirmed project.dataset, as a free `list`
+  snapshot.
+- `saved_read`: the `bigquery.saved` source: one saved query's result as the `table` shape. Billed.
 - `saved_list`: the saved queries a person may confirm, each with its SQL and a free estimate.
 - `query_read`: the `bigquery.query` source: the app's own SQL, one statement, run through the same read path and
-  answered as the `table` shape. Billed; asks on every route.
+  answered as the `table` shape. Billed.
 - `plan_write`, `plan_export`, `plan_share`, `plan_delete`, `plan_admin`: the five change planners: a free dry run, a
   preview and a plan the matching commit spends once.
 - `plan_cancel`: preview stopping a job this plugin started, spent by `cancel`.
 - `plan_save`: preview writing a finished job's rows to a local file, spent by `save`.
 - `plan_query`: a plan for a read the byte cap cannot bound, spent by `run_query`.
 - `run_query`: run an uncapped-read plan, at the plan's cap and the short uncapped time limit. It is classed `read` with
-  `effect: "ask"`, outside the declared actions, so every route asks for fresh confirmation before it runs.
+  `effect: "ask"`, commits `plan_query`, and stays outside the declared actions; `ask-changes` asks before it and a user
+  ask or deny rule always applies.
 
 ### Changes
 
@@ -116,17 +125,27 @@ The manifest's own declaration, then what each capability does. `plugin-kit docs
 - `save` commits a `plan_save`: it writes the finished job's rows to the local CSV, JSONL or Parquet file the preview
   showed; it never calls a billed API.
 
-The methods table's class decides access: under `ask-changes` every class but `read` asks first, and under `read-only`
-they are off. The billed reads `query`, `profile`, `table`, `search`, `saved_read`, `query_read` and `run_query` carry
-an `effect` of `ask`, so they ask under `all`, `ask-changes` and `read-only` even though they are classed as reads;
-they are not among the eight actions, and a person's explicit rule can still allow one. Uncharged metadata methods keep
-their normal read behaviour.
+Permissions are allowed by default under `access: "all"`: every non-denied method runs without a forced prompt, and
+the person's OpenCode ask or deny rules still apply through the permission gate. Under `ask-changes` every mutating
+method (any non-read class and any method that commits a plan, including `run_query`) asks first; under `read-only`
+mutating methods are off and reads run. A manifest `effect: "deny"` turns a method off at every level. The billed
+reads and commits declare `effect: "ask"` as their confirmation marker; the prompt comes from the access level or the
+person's own ask or deny rule.
 
 ## Sources
 
 - `bigquery.jobs` is an events source (`kind: events`, `reads: x-bigquery/job`, `category: work`, `private: true`): one
   event per job that finished in the read's window, with the statement type and what it billed. It is free and signals
   `bus`.
+- `bigquery.datasets` is a free personal `list` snapshot source (`kind: snapshot`, `output: list`, `category: work`,
+  `private: true`): the datasets of an exact non-empty `projects` scope of up to 20 project ids. It calls
+  `bigquery.datasets.list`, skips datasets outside the account's dataset fence, and answers at most 50 items.
+- `bigquery.tables` is a free personal `list` snapshot source (`kind: snapshot`, `output: list`, `category: work`,
+  `private: true`): the tables of an exact non-empty `datasets` scope of up to 20 project.dataset paths. It calls
+  `bigquery.tables.list`, skips datasets and tables outside the account's dataset fence, and answers at most 50 items.
+- `bigquery.routines` is a free personal `list` snapshot source (`kind: snapshot`, `output: list`, `category: work`,
+  `private: true`): the routines of an exact non-empty `datasets` scope of up to 20 project.dataset paths. It calls
+  `bigquery.routines.list`, skips datasets and routines outside the account's dataset fence, and answers at most 50 items.
 - `bigquery.saved` is a personal snapshot source (`kind: snapshot`, `output: table`, `category: work`, `private: true`,
   cost `metered` with no unit price, `dailyLimit: { limit: 16, unit: "gib" }`): one saved query from the plugin's
   `savedQueries` option, run through the same read path as `query`, capped and billed. Its scope's `queries` is the

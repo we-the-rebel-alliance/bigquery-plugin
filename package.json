@@ -1,6 +1,6 @@
 {
   "name": "@we-the-rebel-alliance/bigquery-plugin",
-  "version": "0.0.8",
+  "version": "0.0.9",
   "private": true,
   "description": "BigQuery's REST API as OpenCode tools: datasets, tables, capped queries, saved results and planned changes",
   "keywords": [
@@ -146,7 +146,7 @@
             "read-only"
           ],
           "default": "all",
-          "description": "How much the plugin's methods may do: everything, reads with each change asking, or reads only."
+          "description": "How much the plugin's methods may do: all allows every method by default, ask-changes asks before each change, and read-only runs reads only. A user ask or deny rule still applies."
         },
         "accounts": {
           "type": "object",
@@ -626,6 +626,27 @@
           "bigquery.tables.get"
         ]
       },
+      "datasets_read": {
+        "class": "read",
+        "accounts": "optional",
+        "operations": [
+          "bigquery.datasets.list"
+        ]
+      },
+      "tables_read": {
+        "class": "read",
+        "accounts": "optional",
+        "operations": [
+          "bigquery.tables.list"
+        ]
+      },
+      "routines_read": {
+        "class": "read",
+        "accounts": "optional",
+        "operations": [
+          "bigquery.routines.list"
+        ]
+      },
       "plan_write": {
         "class": "read",
         "accounts": "optional",
@@ -817,6 +838,114 @@
         "urlHosts": [
           "console.cloud.google.com"
         ]
+      },
+      {
+        "id": "bigquery.datasets",
+        "kind": "snapshot",
+        "output": "list",
+        "category": "work",
+        "method": "datasets_read",
+        "input": {
+          "source": "datasets"
+        },
+        "service": {
+          "id": "bigquery.datasets",
+          "label": "BigQuery datasets"
+        },
+        "operations": [
+          "bigquery.datasets.list"
+        ],
+        "scope": {
+          "keys": [
+            {
+              "key": "projects",
+              "kind": "set",
+              "cardinality": {
+                "min": 1,
+                "max": 20
+              },
+              "describe": "Google Cloud project ids whose datasets to list."
+            }
+          ],
+          "describe": "An exact non-empty array of up to 20 project ids to list datasets from; only those projects are read."
+        },
+        "private": true,
+        "cost": {
+          "class": "free"
+        },
+        "maxBytes": 262144
+      },
+      {
+        "id": "bigquery.tables",
+        "kind": "snapshot",
+        "output": "list",
+        "category": "work",
+        "method": "tables_read",
+        "input": {
+          "source": "tables"
+        },
+        "service": {
+          "id": "bigquery.tables",
+          "label": "BigQuery tables"
+        },
+        "operations": [
+          "bigquery.tables.list"
+        ],
+        "scope": {
+          "keys": [
+            {
+              "key": "datasets",
+              "kind": "set",
+              "cardinality": {
+                "min": 1,
+                "max": 20
+              },
+              "describe": "project.dataset paths whose tables to list."
+            }
+          ],
+          "describe": "An exact non-empty array of up to 20 project.dataset paths to list tables from; only those datasets are read."
+        },
+        "private": true,
+        "cost": {
+          "class": "free"
+        },
+        "maxBytes": 262144
+      },
+      {
+        "id": "bigquery.routines",
+        "kind": "snapshot",
+        "output": "list",
+        "category": "work",
+        "method": "routines_read",
+        "input": {
+          "source": "routines"
+        },
+        "service": {
+          "id": "bigquery.routines",
+          "label": "BigQuery routines"
+        },
+        "operations": [
+          "bigquery.routines.list"
+        ],
+        "scope": {
+          "keys": [
+            {
+              "key": "datasets",
+              "kind": "set",
+              "cardinality": {
+                "min": 1,
+                "max": 20
+              },
+              "describe": "project.dataset paths whose routines to list."
+            }
+          ],
+          "describe": "An exact non-empty array of up to 20 project.dataset paths to list routines from; only those datasets are read."
+        },
+        "private": true,
+        "cost": {
+          "class": "free"
+        },
+        "maxBytes": 262144
       },
       {
         "id": "bigquery.saved",
@@ -2609,7 +2738,7 @@
     "@opencode/plugin": "2.6.7",
     "@opencode/sdk": "2.6.7",
     "@types/node": "24.19.2",
-    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.1",
+    "@we-the-rebel-alliance/plugin-contract": "git+https://github.com/we-the-rebel-alliance/plugin-contract.git#v0.8.3",
     "esbuild": "0.28.2",
     "typescript": "5.9.3",
     "vitest": "5.0.5",

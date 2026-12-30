@@ -11,7 +11,7 @@ BigQuery's REST API v2, as OpenCode methods: projects, datasets, tables and rout
 | Thing | Value |
 |---|---|
 | Plugin id, tool namespace, RPC id | `bigquery` |
-| Capability ids | `bigquery.jobs`, `bigquery.saved` |
+| Capability ids | `bigquery.jobs`, `bigquery.datasets`, `bigquery.tables`, `bigquery.routines`, `bigquery.saved`, `bigquery.query` |
 | Accounts | `integration`: `bigquery` for `default`, `bigquery-<alias>` for others |
 | Permission actions | `bigquery.<method>`, on resources `<alias>:<operation>` |
 
@@ -44,7 +44,7 @@ src/
   provider/           the BigQuery client: endpoints.ts names every URL once; http.ts sends it
   guards/             the read path's checks: lexer, dry-run expansion, fence, cap, policy, rows
   changes/            the six planners and the five commits (plan, classify, re-check, run)
-  sources/            bigquery.jobs (events), bigquery.saved and bigquery.query (snapshots), probe
+  sources/            bigquery.jobs (events), bigquery.datasets, bigquery.tables, bigquery.routines, bigquery.saved and bigquery.query (snapshots), probe
   files/              save's path rules and its CSV, JSONL and Parquet writers
   handlers/           the one handler table, its JSON Schemas, and status
   skills.ts           reads skills/*/SKILL.md and registers each with ctx.skill.transform

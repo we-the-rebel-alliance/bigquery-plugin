@@ -242,6 +242,98 @@
         }
       }
     },
+    "bigquery.datasets": {
+      "snapshot": {
+        "answer": {
+          "data": {
+            "items": [
+              {
+                "id": "alpha-analytics.sales",
+                "text": "alpha-analytics.sales",
+                "note": "location US"
+              }
+            ],
+            "editable": false
+          },
+          "asOf": "2026-11-20T09:00:05.000Z",
+          "trust": "untrusted"
+        }
+      },
+      "probe": {
+        "answer": {
+          "source": "datasets",
+          "account": "work",
+          "owner": {
+            "id": "bigquery:account:work",
+            "label": "BigQuery account work"
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    "bigquery.tables": {
+      "snapshot": {
+        "answer": {
+          "data": {
+            "items": [
+              {
+                "id": "alpha-analytics.sales.orders",
+                "text": "alpha-analytics.sales.orders",
+                "note": "TABLE"
+              },
+              {
+                "id": "alpha-analytics.sales.restricted_orders",
+                "text": "alpha-analytics.sales.restricted_orders",
+                "note": "TABLE"
+              }
+            ],
+            "editable": false
+          },
+          "asOf": "2026-11-20T09:00:05.000Z",
+          "trust": "untrusted"
+        }
+      },
+      "probe": {
+        "answer": {
+          "source": "tables",
+          "account": "work",
+          "owner": {
+            "id": "bigquery:account:work",
+            "label": "BigQuery account work"
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
+    "bigquery.routines": {
+      "snapshot": {
+        "answer": {
+          "data": {
+            "items": [
+              {
+                "id": "alpha-analytics.sales.routine_fn",
+                "text": "alpha-analytics.sales.routine_fn",
+                "note": "SCALAR_FUNCTION, SQL"
+              }
+            ],
+            "editable": false
+          },
+          "asOf": "2026-11-20T09:00:05.000Z",
+          "trust": "untrusted"
+        }
+      },
+      "probe": {
+        "answer": {
+          "source": "routines",
+          "account": "personal",
+          "owner": {
+            "id": "bigquery:account:personal",
+            "label": "BigQuery account personal"
+          },
+          "trust": "untrusted"
+        }
+      }
+    },
     "bigquery.saved": {
       "snapshot": {
         "answer": {
@@ -371,7 +463,7 @@
     ],
     "status": {
       "name": "bigquery",
-      "version": "0.0.8",
+      "version": "0.0.9",
       "host": {
         "version": "2.6.7",
         "range": "2.6.7",
@@ -442,7 +534,7 @@
             "ddlOperation": "CREATE",
             "bytesProcessed": 0,
             "bytesBilled": 1048576,
-            "costUsd": 0.0000059604644775390625,
+            "costUsd": 5.9604644775390625e-06,
             "costBasis": "list-price-estimate",
             "cacheHit": false,
             "trust": "untrusted"
@@ -472,7 +564,7 @@
             ],
             "bytes": 1048576,
             "accuracy": "PRECISE",
-            "usd": 0.0000059604644775390625,
+            "usd": 5.9604644775390625e-06,
             "costBasis": "list-price-estimate",
             "capBytes": 10737418240,
             "budget": {
@@ -502,7 +594,7 @@
             },
             "bytesProcessed": 1048576,
             "bytesBilled": 1048576,
-            "costUsd": 0.0000059604644775390625,
+            "costUsd": 5.9604644775390625e-06,
             "costBasis": "list-price-estimate",
             "cacheHit": false,
             "trust": "untrusted"
@@ -570,7 +662,7 @@
             },
             "bytesProcessed": 0,
             "bytesBilled": 1048576,
-            "costUsd": 0.0000059604644775390625,
+            "costUsd": 5.9604644775390625e-06,
             "costBasis": "list-price-estimate",
             "cacheHit": false,
             "trust": "untrusted"
@@ -598,7 +690,7 @@
             ],
             "bytes": 1048576,
             "accuracy": "PRECISE",
-            "usd": 0.0000059604644775390625,
+            "usd": 5.9604644775390625e-06,
             "costBasis": "list-price-estimate",
             "capBytes": 10737418240,
             "budget": {
@@ -629,7 +721,7 @@
             "affectedRows": 3,
             "bytesProcessed": 1048576,
             "bytesBilled": 1048576,
-            "costUsd": 0.0000059604644775390625,
+            "costUsd": 5.9604644775390625e-06,
             "costBasis": "list-price-estimate",
             "cacheHit": false,
             "trust": "untrusted"
@@ -682,7 +774,7 @@
             },
             "bytesProcessed": 0,
             "bytesBilled": 1048576,
-            "costUsd": 0.0000059604644775390625,
+            "costUsd": 5.9604644775390625e-06,
             "costBasis": "list-price-estimate",
             "cacheHit": false,
             "trust": "untrusted"

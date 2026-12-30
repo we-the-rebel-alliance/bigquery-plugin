@@ -52,27 +52,31 @@ A change is a free dry run, a preview and a plan the person confirms:
    current ceiling and atomically reserves the plan's cap, and re-checks the statement with a fresh dry run; a change to
    its targets, references, a referenced view, materialized view or routine version, location or estimate since the
    preview is `PLAN_CHANGED`, a spent budget is `BUDGET_EXCEEDED`, and the plan is spent once;
-4. over RPC a non-read method needs a permission ask or a host-signed action grant; an allow rule alone is not a
-   confirmation. `write`, `export`, `share`, `delete`, `admin` and `cancel` also carry `effect: "ask"`, so every route
-   asks. The grant receipt lives in one file per grant under the plugin's state folder, created with an atomic exclusive
-   create; a store that cannot record a receipt refuses with `GRANT_INVALID`.
+4. permissions are allowed by default under `access: "all"`: every non-denied method runs without a forced prompt,
+   while a user OpenCode ask or deny rule, `access: "ask-changes"`, `access: "read-only"`, a manifest `effect: "deny"`,
+   operator policies, signed action grants and durable single-use plans remain enforced on every door. The grant
+   receipt lives in one file per grant under the plugin's state folder, created with an atomic exclusive create; a
+   store that cannot record a receipt refuses with `GRANT_INVALID`.
 
 The commit runs with the plan's byte cap. A value the person did not see in the preview cannot change what the commit
 writes.
 
 `plan_query` and `run_query` are the one read-class pair outside the declared actions: `plan_query` dry-runs a
-side-effect-free read the byte cap cannot bound, and `run_query` is classed `read` with `effect: "ask"` so it needs a
-fresh permission ask on every route even under `access: "all"`. The billed direct reads `query`, `profile`, `table`,
-`search`, `saved_read` and `query_read` carry the same read-class `effect: "ask"`; uncharged metadata keeps ordinary
-read behaviour. `run_query` still re-checks the fence, references, view, materialized view and routine versions,
-estimate, the plan's cap and the budget before the job starts. Every paid job reserves its byte cap atomically in the
+side-effect-free read the byte cap cannot bound, and `run_query` commits it, so `ask-changes` asks before it and a user
+ask or deny rule always applies. The billed direct reads `query`, `profile`, `table`, `search`, `saved_read` and
+`query_read` declare the confirmation marker `effect: "ask"`; uncharged metadata carries none. `run_query` still
+re-checks the fence, references, view, materialized view and routine versions, estimate, the plan's cap and the budget
+before the job starts. Every paid job reserves its byte cap atomically in the
 spend ledger before dispatch; a ledger that cannot reserve refuses before the provider call, and a failed settlement,
 ambiguous dispatch or invalid measured usage stays reserved and is surfaced as uncertain rather than retried.
 
 ## Sources and personal data
 
-All three sources are `private: true` and classify as `work`: BigQuery job history and the query-result snapshots can
-hold personal or mixed data. `bigquery.jobs` is bound by the account and scope's projects; `bigquery.saved` requires a
+All six sources are `private: true` and classify as `work`: BigQuery job history, catalog metadata and the query-result
+snapshots can hold personal or mixed data. `bigquery.jobs` is bound by the account and scope's projects.
+`bigquery.datasets` lists datasets only for its exact confirmed projects scope, `bigquery.tables` and
+`bigquery.routines` list only for their exact confirmed project.dataset paths scope, and all three skip objects outside
+the account's dataset fence. `bigquery.saved` requires a
 confirmed `queries` scope, an exact non-independent set of configured saved query names, and takes the selected name as
 `params.name`. The name cannot be scope-bound to a set without member lookup, so the manifest binds it to the
 host-verified `"bigquery.saved.name"` authority for the exact resolved name, selected account, confirmed `queries` scope

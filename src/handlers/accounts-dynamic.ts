@@ -39,7 +39,7 @@ export const ACCOUNTS_REMOVE_OUTPUT: JsonSchema = {
 /** `accounts_add`: add a dynamic BigQuery account alias live with no restart. */
 export function accountsAddHandler(add?: (input?: DynamicAccountAddInput) => Promise<DynamicAccountAddOutput>): MethodHandler {
   return {
-    description: "Add a BigQuery account alias dynamically without restarting OpenCode. Inputs: optional alias (never default), profile, label and ownerId. Always asks for confirmation.",
+    description: "Add a BigQuery account alias dynamically without restarting OpenCode. Inputs: optional alias (never default), profile, label and ownerId. Admin action; ask-changes asks first.",
     input: ACCOUNTS_ADD_SCHEMA,
     output: ACCOUNTS_ADD_OUTPUT,
     run: mapped(async (input) => {
@@ -56,7 +56,7 @@ export function accountsAddHandler(add?: (input?: DynamicAccountAddInput) => Pro
 /** `accounts_remove`: remove one dynamic BigQuery account alias without touching siblings. */
 export function accountsRemoveHandler(remove?: (input: DynamicAccountRemoveInput) => Promise<DynamicAccountRemoveOutput>): MethodHandler {
   return {
-    description: "Remove one dynamically added BigQuery account alias without affecting sibling accounts. Inputs: alias. Always asks for confirmation.",
+    description: "Remove one dynamically added BigQuery account alias without affecting sibling accounts. Inputs: alias. Admin action; ask-changes asks first.",
     input: ACCOUNTS_REMOVE_SCHEMA,
     output: ACCOUNTS_REMOVE_OUTPUT,
     run: mapped(async (input) => {

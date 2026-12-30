@@ -297,12 +297,63 @@ describe("sources", () => {
     await expect(h.handlers.query_read!.run(queryInput(`SELECT order_id FROM \`${PROJECT}.sales.orders\``), testCall("work"))).rejects.toMatchObject({ refusal: { code: "UNAVAILABLE" } });
   });
 
-  test("probe names the account for each of the three sources", async () => {
+  test("probe names the account for each declared source", async () => {
     const h = harness();
-    for (const source of ["jobs", "saved", "query"]) {
+    for (const source of ["jobs", "saved", "query", "datasets", "tables", "routines"]) {
       const answer = (await h.handlers.probe!.run({ source }, testCall("work"))) as Record<string, unknown>;
       expect(answer).toMatchObject({ source, account: "work", trust: "untrusted", owner: { id: "bigquery:account:work" } });
     }
+  });
+
+  test("datasets_read lists the datasets of confirmed projects as a free list snapshot", async () => {
+    const h = harness();
+    const answer = (await h.handlers.datasets_read!.run({ source: "datasets", scope: { projects: [PROJECT] } }, testCall("work"))) as Record<string, unknown>;
+    expect(answer).toMatchObject({
+      data: { items: [{ id: `${PROJECT}.sales`, text: `${PROJECT}.sales`, note: "location US" }], editable: false },
+      asOf: "2026-11-20T09:00:00.000Z",
+      trust: "untrusted",
+    });
+    expect(answer.cost).toBeUndefined();
+    expect(h.google.requests).toHaveLength(1);
+    expect(h.google.requests[0]?.url).toContain(`/projects/${PROJECT}/datasets`);
+  });
+
+  test("tables_read and routines_read list each confirmed dataset as free list snapshots", async () => {
+    const h = harness();
+    const tables = (await h.handlers.tables_read!.run({ source: "tables", scope: { datasets: [`${PROJECT}.sales`] } }, testCall("work"))) as {
+      data: { items: { id: string; text: string; note?: string }[]; editable: boolean };
+    };
+    expect(tables).toMatchObject({ data: { editable: false }, trust: "untrusted" });
+    expect(tables.data.items.map((item) => item.id)).toEqual([`${PROJECT}.sales.orders`, `${PROJECT}.sales.restricted_orders`]);
+    expect(tables.data.items[0]?.note).toBe("TABLE");
+
+    const routines = (await h.handlers.routines_read!.run({ source: "routines", scope: { datasets: [`${PROJECT}.sales`] } }, testCall("work"))) as {
+      data: { items: { id: string; text: string; note?: string }[]; editable: boolean };
+    };
+    expect(routines.data.items).toEqual([{ id: `${PROJECT}.sales.routine_fn`, text: `${PROJECT}.sales.routine_fn`, note: "SCALAR_FUNCTION, SQL" }]);
+  });
+
+  test("catalog scopes refuse missing, malformed and oversized selections before any provider call", async () => {
+    const h = harness();
+    const before = h.google.requests.length;
+    for (const scope of [undefined, {}, { projects: [] }, { projects: PROJECT }, { projects: ["bad"] }, { projects: [""] }, { other: [PROJECT] }, { projects: Array.from({ length: 21 }, (_, index) => `project-${index}-1234`) }]) {
+      await expect(h.handlers.datasets_read!.run({ source: "datasets", scope }, testCall("work"))).rejects.toMatchObject({ refusal: { code: "INPUT_INVALID" } });
+    }
+    for (const scope of [undefined, {}, { datasets: [] }, { datasets: `${PROJECT}.sales` }, { datasets: ["alpha-analytics"] }, { datasets: ["bad..path"] }, { datasets: ["alpha-analytics.sales", "alpha-analytics.sales"] }, { datasets: Array.from({ length: 21 }, (_, index) => `${PROJECT}.dataset_${index}`) }]) {
+      await expect(h.handlers.tables_read!.run({ source: "tables", scope }, testCall("work"))).rejects.toMatchObject({ refusal: { code: "INPUT_INVALID" } });
+      await expect(h.handlers.routines_read!.run({ source: "routines", scope }, testCall("work"))).rejects.toMatchObject({ refusal: { code: "INPUT_INVALID" } });
+    }
+    expect(h.google.requests).toHaveLength(before);
+  });
+
+  test("catalog sources omit datasets outside the account's dataset fence", async () => {
+    const denied = harness({ accounts: { work: { billingProject: PROJECT, datasets: { deny: [`${PROJECT}.sales`] } } } });
+    const datasets = (await denied.handlers.datasets_read!.run({ source: "datasets", scope: { projects: [PROJECT] } }, testCall("work"))) as { data: { items: unknown[] } };
+    expect(datasets.data.items).toEqual([]);
+    const before = denied.google.requests.length;
+    const tables = (await denied.handlers.tables_read!.run({ source: "tables", scope: { datasets: [`${PROJECT}.sales`] } }, testCall("work"))) as { data: { items: unknown[] } };
+    expect(tables.data.items).toEqual([]);
+    expect(denied.google.requests).toHaveLength(before);
   });
 
   test("the manifest declares bigquery.query as a personal snapshot whose SQL comes from the read", () => {
@@ -397,7 +448,7 @@ describe("sources", () => {
       manifest: h.manifest,
       ports: h.ports,
       options: h.options,
-      version: "0.0.8",
+      version: "0.0.9",
       hostVersion: "2.6.7",
       accountProblems: [],
       revokeAccount: async (alias) => {
