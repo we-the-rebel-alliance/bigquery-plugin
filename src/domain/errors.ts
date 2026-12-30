@@ -26,8 +26,8 @@ interface ErrorEntry {
 export const ErrorCode = {
   // ── Setup ─────────────────────────────────────────────────────────────
   HOST_UNTESTED: {
-    meaning: "The OpenCode version is outside the supported beta host (2.6.7).",
-    next: "Install OpenCode 2.6.7, the exact supported beta host.",
+    meaning: "The OpenCode version is outside the supported host (2.6.7).",
+    next: "Install OpenCode 2.6.7, the exact supported host.",
     state: "setup",
     owner: "day0",
   },

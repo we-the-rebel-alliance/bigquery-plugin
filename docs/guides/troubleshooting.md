@@ -6,7 +6,7 @@ codes and from validated identifiers, never from Google's text.
 ## The tools are missing
 
 The plugin did not load, or the host lacks an API that it requires. Run `npx plugin-kit check` in a checkout of the
-repository and read `status`. The beta supports OpenCode `2.6.7` exactly; other releases start and report
+repository and read `status`. The plugin supports OpenCode `2.6.7` exactly; other releases start and report
 untested status, and the reserved `allowUntestedHost` option changes nothing.
 
 ## The account is not signed in

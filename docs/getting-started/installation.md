@@ -1,16 +1,16 @@
 # Installation
 
-The beta plugin supports and recommends OpenCode `2.6.7` exactly; other releases start and report untested status. It has
+The plugin supports and recommends OpenCode `2.6.7` exactly; other releases start and report untested status. It has
 no runtime dependencies: `dist/index.js` is one self-contained bundle, and there is no `bq` binary to install.
-`v0.0.8` is a beta release for OpenCode 2.6.7.
+`v0.0.9` is a release for OpenCode 2.6.7.
 
 ## Install the plugin
 
 ```sh
-opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.8
+opencode plugin add github:we-the-rebel-alliance/bigquery-plugin#v0.0.9
 ```
 
-A release is a tag, so `#v0.0.8` pins the version; see [Releases](https://github.com/we-the-rebel-alliance/bigquery-plugin/releases)
+A release is a tag, so `#v0.0.9` pins the version; see [Releases](https://github.com/we-the-rebel-alliance/bigquery-plugin/releases)
 for the current tag.
 
 ## Sign in
@@ -24,7 +24,7 @@ for the current tag.
 {
   "plugins": [
     {
-      "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.8",
+      "package": "github:we-the-rebel-alliance/bigquery-plugin#v0.0.9",
       "options": { "accounts": { "default": { "billingProject": "my-project-1234" } } }
     }
   ]
@@ -60,8 +60,10 @@ The sign-in's level is Read or Read and write. Read runs every read and refuses 
 to a local file and revoke its local sign-in. Only the person can sign in again choosing Read and write. For Google
 itself to refuse changes, ask an administrator to grant BigQuery Job User and Data Viewer, and nothing that can write.
 
-The plugin's `access` option is the person's ceiling: `all` runs every method, `ask-changes` asks before each change,
-and `read-only` runs reads and turns changes off. A method's own effect can only narrow that.
+Permissions are allowed by default under the plugin's `access: "all"` option: every non-denied method runs without a
+forced prompt. Set `access: "ask-changes"` to ask before each mutating method, or `access: "read-only"` to run reads and
+turn mutating methods off. A method with `effect: "deny"` is turned off at every level, and the person's OpenCode ask or
+deny rules always apply through the permission gate.
 
 ## Next
 

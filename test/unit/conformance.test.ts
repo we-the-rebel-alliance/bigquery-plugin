@@ -91,6 +91,12 @@ describe("conformance fixture", () => {
     const status = (await h.handlers.status!.run({}, testCall("default"))) as Record<string, unknown>;
     const probeJobs = (await h.handlers.probe!.run({ source: "jobs" }, testCall("work"))) as Record<string, unknown>;
     const probeSaved = (await h.handlers.probe!.run({ source: "saved" }, testCall("personal"))) as Record<string, unknown>;
+    const datasetsSnapshot = (await h.handlers.datasets_read!.run({ source: "datasets", scope: { projects: ["alpha-analytics"] } }, testCall("work"))) as Record<string, unknown>;
+    const tablesSnapshot = (await h.handlers.tables_read!.run({ source: "tables", scope: { datasets: ["alpha-analytics.sales"] } }, testCall("work"))) as Record<string, unknown>;
+    const routinesSnapshot = (await h.handlers.routines_read!.run({ source: "routines", scope: { datasets: ["alpha-analytics.sales"] } }, testCall("work"))) as Record<string, unknown>;
+    const probeDatasets = (await h.handlers.probe!.run({ source: "datasets" }, testCall("work"))) as Record<string, unknown>;
+    const probeTables = (await h.handlers.probe!.run({ source: "tables" }, testCall("work"))) as Record<string, unknown>;
+    const probeRoutines = (await h.handlers.probe!.run({ source: "routines" }, testCall("personal"))) as Record<string, unknown>;
     const snapshot = (await h.handlers.saved_read!.run({ name: "revenue", scope: { queries: ["revenue"] } }, testCall("work"))) as Record<string, unknown>;
     const suggest = (await h.handlers.saved_list!.run({}, testCall("work"))) as Record<string, unknown>;
     const appQuerySql = "SELECT order_id, order_date, total FROM `alpha-analytics.sales.orders`";
@@ -133,6 +139,18 @@ describe("conformance fixture", () => {
             },
           ],
           probe: { answer: probeJobs },
+        },
+        "bigquery.datasets": {
+          snapshot: { answer: datasetsSnapshot },
+          probe: { answer: probeDatasets },
+        },
+        "bigquery.tables": {
+          snapshot: { answer: tablesSnapshot },
+          probe: { answer: probeTables },
+        },
+        "bigquery.routines": {
+          snapshot: { answer: routinesSnapshot },
+          probe: { answer: probeRoutines },
         },
         "bigquery.saved": {
           snapshot: { answer: snapshot },

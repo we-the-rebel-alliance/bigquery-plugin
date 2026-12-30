@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.0.9 (2026-12-30)
+
+- **Contract `v0.8.3`:** moves to `plugin-contract` `v0.8.3`, commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`, over the same `git+https://` pin.
+- **Allow-by-default permissions:** under the default `options.access: "all"` every non-denied method runs without a forced prompt; `ask-changes` asks before each mutating method, `read-only` refuses mutating methods, a method `effect: "deny"` turns it off at every level, and the person's OpenCode ask or deny rules still apply through the permission gate. The plugin no longer claims that billed reads or commits prompt on every route under `all`, and `methodRequiresAsk` is gone from the contract.
+- **Fulsome sources audit:** adds three free personal list snapshot sources, `bigquery.datasets`, `bigquery.tables` and `bigquery.routines`, with the new read methods `datasets_read`, `tables_read` and `routines_read`. Each takes an exact confirmed scope of up to 20 projects or project.dataset paths, skips objects outside the account's dataset fence, and answers the registry's `list` shape with at most 50 items. The existing `bigquery.jobs`, `bigquery.saved` and `bigquery.query` sources keep their byte-cap, daily-limit and metering invariants.
+- **Actions audit:** the eight declared actions still cover every provider mutation that has a planner and a commit (`write`, `export`, `share`, `delete`, `admin`, `cancel`, `save`, `revoke`); `run_query` stays the read-class metered commit outside the actions, and `accounts_add` and `accounts_remove` stay dynamic account administration without an action.
+- **Release metadata:** updates `package.json`, `package-lock.json`, `fixtures/conformance.json`, docs, skills and tests to `0.0.9`, and rebuilds `dist/index.js`.
+
+
 ## 0.0.8 (2026-12-28)
 
 - **Contract `v0.8.1`:** moves to `plugin-contract` `v0.8.1`, commit `ac7885054679c116c4df5633dfd6a258063fd324`.

@@ -33,7 +33,7 @@ function harnessWithDryRun(dryRun: (sql: string) => DryRunStatistics, extraOptio
       },
     }),
   };
-  const handlers = createHandlers({ manifest: h.manifest, ports, options: h.options, version: "0.0.8", hostVersion: "2.6.7", accountProblems: [] });
+  const handlers = createHandlers({ manifest: h.manifest, ports, options: h.options, version: "0.0.9", hostVersion: "2.6.7", accountProblems: [] });
   return { ...h, handlers };
 }
 

@@ -24,10 +24,10 @@ const jobRequests = (requests: readonly { method: string; url: string; body?: un
   );
 
 const handlersWith = (h: ReturnType<typeof harness>, ports: Ports) =>
-  createHandlers({ manifest: h.manifest, ports, options: h.options, version: "0.0.8", hostVersion: "2.6.7", accountProblems: [] });
+  createHandlers({ manifest: h.manifest, ports, options: h.options, version: "0.0.9", hostVersion: "2.6.7", accountProblems: [] });
 
 describe("metering", () => {
-  test("billed reads ask, uncharged metadata stays unasked, and sources declare metered unknown prices", () => {
+  test("billed reads carry the confirmation marker, uncharged metadata does not, and sources declare metered unknown prices", () => {
     const h = harness();
     for (const name of ["query", "profile", "table", "search", "saved_read", "query_read", "run_query"]) {
       expect(h.manifest.methods[name]?.effect, name).toBe("ask");
@@ -47,7 +47,7 @@ describe("metering", () => {
     expect(h.manifest.actions.find((action) => action.id === "bigquery.save")?.effects).toEqual(["local"]);
   });
 
-  test("a declined confirmation makes zero provider calls for every billed direct read", async () => {
+  test("a declined permission prompt makes zero provider calls for every billed direct read", async () => {
     const options = { ...DEFAULT_OPTIONS, savedQueries: { revenue: { sql: ORDERS } } };
     const host = await pluginHost({
       options,
@@ -76,7 +76,7 @@ describe("metering", () => {
     }
   });
 
-  test("the approved direct query and metered source still run and ask through the real RPC register", async () => {
+  test("the direct query and metered source still run and pass the real RPC permission gate", async () => {
     const options = { ...DEFAULT_OPTIONS, savedQueries: { revenue: { sql: ORDERS } } };
     const host = await pluginHost({ options });
     try {
@@ -507,7 +507,7 @@ describe("metering", () => {
     });
   });
 
-  test("table metadata stays free through the ask-gated method without dispatching a billed job", async () => {
+  test("table metadata stays free through the permission-gated method without dispatching a billed job", async () => {
     const options = { ...DEFAULT_OPTIONS, accounts: { work: { mode: "token", tokenEnv: TOKEN_ENV, billingProject: PROJECT } } };
     const host = await pluginHost({ options });
     try {

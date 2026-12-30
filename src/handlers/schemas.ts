@@ -398,8 +398,113 @@ export const QUERY_READ_INPUT: JsonSchema = {
 export const PROBE_INPUT: JsonSchema = {
   type: "object",
   properties: fields({
-    source: { type: "string", enum: ["jobs", "saved", "query", "bigquery.jobs", "bigquery.saved", "bigquery.query"] },
+    source: {
+      type: "string",
+      enum: ["jobs", "saved", "query", "datasets", "tables", "routines", "bigquery.jobs", "bigquery.saved", "bigquery.query", "bigquery.datasets", "bigquery.tables", "bigquery.routines"],
+    },
   }),
+  additionalProperties: false,
+};
+
+/** The projects scope of the `bigquery.datasets` source read. */
+export const DATASETS_SCOPE_SCHEMA = {
+  type: "object",
+  title: "Confirmed projects scope",
+  properties: {
+    projects: {
+      title: "Confirmed projects",
+      type: "array",
+      minItems: 1,
+      maxItems: 20,
+      items: { type: "string", minLength: 1, maxLength: 200 },
+    },
+  },
+  required: ["projects"],
+  additionalProperties: false,
+  description: "The exact non-empty array of Google Cloud project ids whose datasets to list; at most 20.",
+} as const;
+
+/** The datasets scope of the `bigquery.tables` and `bigquery.routines` source reads. */
+export const CATALOG_DATASETS_SCOPE_SCHEMA = {
+  type: "object",
+  title: "Confirmed datasets scope",
+  properties: {
+    datasets: {
+      title: "Confirmed datasets",
+      type: "array",
+      minItems: 1,
+      maxItems: 20,
+      items: { type: "string", minLength: 1, maxLength: 200 },
+    },
+  },
+  required: ["datasets"],
+  additionalProperties: false,
+  description: "The exact non-empty array of project.dataset paths to list; at most 20.",
+} as const;
+
+/** The `bigquery.datasets` source's input: its confirmed projects scope, free. */
+export const DATASETS_READ_INPUT: JsonSchema = {
+  type: "object",
+  properties: fields({
+    source: { type: "string", enum: ["datasets"] },
+    scope: DATASETS_SCOPE_SCHEMA,
+  }),
+  required: ["scope"],
+  additionalProperties: false,
+};
+
+/** The `bigquery.tables` source's input: its confirmed datasets scope, free. */
+export const TABLES_READ_INPUT: JsonSchema = {
+  type: "object",
+  properties: fields({
+    source: { type: "string", enum: ["tables"] },
+    scope: CATALOG_DATASETS_SCOPE_SCHEMA,
+  }),
+  required: ["scope"],
+  additionalProperties: false,
+};
+
+/** The `bigquery.routines` source's input: its confirmed datasets scope, free. */
+export const ROUTINES_READ_INPUT: JsonSchema = {
+  type: "object",
+  properties: fields({
+    source: { type: "string", enum: ["routines"] },
+    scope: CATALOG_DATASETS_SCOPE_SCHEMA,
+  }),
+  required: ["scope"],
+  additionalProperties: false,
+};
+
+/** A free `list` snapshot's answer: the registry's list shape, its asOf time and the trust mark. */
+export const LIST_SNAPSHOT_OUTPUT: JsonSchema = {
+  type: "object",
+  properties: {
+    data: {
+      type: "object",
+      properties: {
+        items: {
+          type: "array",
+          maxItems: 50,
+          items: {
+            type: "object",
+            properties: {
+              id: { type: "string", minLength: 1, maxLength: 128 },
+              text: { type: "string", maxLength: 200 },
+              note: { type: "string", maxLength: 200 },
+            },
+            required: ["id", "text"],
+            additionalProperties: false,
+          },
+        },
+        editable: { type: "boolean", enum: [false] },
+      },
+      required: ["items", "editable"],
+      additionalProperties: false,
+    },
+    asOf: { type: "string" },
+    trust: { type: "string", enum: ["untrusted"] },
+  },
+  required: ["data", "asOf", "trust"],
   additionalProperties: false,
 };
 

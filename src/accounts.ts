@@ -280,9 +280,14 @@ export function createPluginAccounts(request: AccountsRequest): BigQueryAccounts
   const host = authHost(context);
   const accountsKeyPresent = options.accounts !== undefined;
   const staticAccounts: Record<string, AccountOptions> = options.accounts ? { ...options.accounts } : {};
+  // The contract inherits dynamic `access` from the base account or top-level access. This plugin's dynamic `access`
+  // is its sign-in level (read or write), bounded by the first static account's configured level, so map the policy
+  // context to read or write instead of the plugin's all/ask-changes/read-only permission option.
+  const inheritedDynamicAccess = firstStaticAccount(staticAccounts)?.level === "write" ? "write" : "read";
   // Keep a static snapshot for the contract manager so live updates to `options.accounts` never look like static duplicates.
   const staticOptions: Record<string, unknown> = {
     ...options,
+    access: inheritedDynamicAccess,
     ...(Object.keys(staticAccounts).length > 0 ? { accounts: { ...staticAccounts } } : { accounts: undefined }),
   };
   if (Object.keys(staticAccounts).length === 0) delete staticOptions["accounts"];

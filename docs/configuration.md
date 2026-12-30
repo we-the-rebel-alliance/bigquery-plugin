@@ -6,7 +6,7 @@ the table; edit the schema in `package.json`, never the table.
 <!-- generated:configuration -->
 | Option | Type | Default | Description |
 |---|---|---|---|
-| `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do: everything, reads with each change asking, or reads only. |
+| `access` | `all` \| `ask-changes` \| `read-only` | `"all"` | How much the plugin's methods may do: all allows every method by default, ask-changes asks before each change, and read-only runs reads only. A user ask or deny rule still applies. |
 | `accounts` | object | none | One profile per account alias, such as work and personal. Each alias signs in to its own integration. |
 | `allowUntestedHost` | boolean | `false` | Accepted and has no effect. The plugin starts on other OpenCode versions, and status reports them as untested. |
 | `oauthClient` | object | none | A Desktop OAuth client for every account, when a profile names none. |
@@ -51,15 +51,19 @@ the table; edit the schema in `package.json`, never the table.
 
 Run `/connect` once per alias; the integrations are `bigquery-work` and `bigquery-personal`.
 
-### Ask before every change
+### Permissions and ask before every change
+
+The default `access: "all"` is allow-by-default: every non-denied method runs without a forced prompt, and the
+person's OpenCode ask or deny rules still apply through the permission gate. To ask before every mutating method, set:
 
 ```json
 { "options": { "access": "ask-changes", "accounts": { "work": { "billingProject": "work-project-1234" } } } }
 ```
 
-Billed reads ask on every route: `query`, `profile`, `table`, `search`, `saved_read`, `query_read` and `run_query`
-carry the read-class effect `ask`, under `all`, `ask-changes` and `read-only` alike, unless the person's own rule allows
-one. Uncharged metadata methods stay ordinary reads.
+`ask-changes` asks before each method that changes something (any non-read class and any method that commits a plan,
+including `run_query`), while reads stay allowed. `read-only` refuses mutating methods and runs reads only. A method
+`effect: "deny"` turns it off at every level. The billed reads and commits still declare `effect: "ask"` to mark them
+as confirmation-sensitive; the host prompt comes from the access level or the person's own ask or deny rule.
 
 ### A tighter cap and a daily budget
 

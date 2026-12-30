@@ -21,14 +21,16 @@ with a next step: `plan_query({ sql })` shows the person the exact SQL, paramete
 cap and budget, and `run_query({ planId })` runs it with the plan's cap and a short time limit. A remote function, an
 external effect (`ML.*`, `AI.*`, `EXTERNAL_QUERY`, `OBJ.GET_ACCESS_URL`), a temporary function or an unresolved
 reference is not a `plan_query` read: `query` refuses it and names `plan_write`, which needs a Read and write account.
-`run_query` is a read-class ask: the person confirms it fresh on every route, including under `access: "all"`, and a
-plan whose references, view, materialized view or routine version, estimate, budget or cap changed is refused before a job runs.
+`run_query` is a read-class commit: it commits the `plan_query` plan, so `ask-changes` asks before it, and a user ask
+or deny rule always applies. A plan whose references, view, materialized view or routine version, estimate, budget or cap
+changed is refused before a job runs.
 
-The billed reads `query`, `profile`, `table` (its paid `partitions` option), `search`, `saved_read` and `query_read`
-also carry the read-class effect `ask`, so the host asks the person before a direct invocation on every route. The
-uncharged metadata methods (`list`, `jobs`, `job`, `estimate`, `saved_list`, `status` and the free planners) do not ask.
-Use the free previews before a paid read: `estimate` for SQL, `saved_list` for saved queries, and a planner for any
-change. A preview never spends.
+Permissions are allowed by default under `access: "all"`; set `access: "ask-changes"` to ask before each mutating
+method, or add an OpenCode ask or deny rule for a billed read. The billed reads `query`, `profile`, `table` (its paid
+`partitions` option), `search`, `saved_read` and `query_read` declare the confirmation marker `effect: "ask"`, and the
+uncharged metadata methods (`list`, `jobs`, `job`, `estimate`, `saved_list`, `status` and the free planners) do not. Use
+the free previews before a paid read: `estimate` for SQL, `saved_list` for saved queries, and a planner for any change.
+A preview never spends.
 
 ## Estimate first
 

@@ -468,7 +468,7 @@ describe("connector-token broker lifecycle and dynamic account policy", () => {
       manifest,
       ports: { auth, bigquery: {} as never, ledger: {} as never } as never,
       options,
-      version: "0.0.8",
+      version: "0.0.9",
       hostVersion: "2.6.7",
       accountProblems: [],
     });

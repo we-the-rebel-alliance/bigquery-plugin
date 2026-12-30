@@ -5,6 +5,7 @@
  * call them the same way.
  */
 
+export { datasetsRead, type ListAnswer, type ListData, routinesRead, tablesRead } from "./catalog.js";
 export { bindingOf } from "./cursor.js";
 export { sourceError } from "./errors.js";
 export { eventsPage, LIST_CALLS, LOOKBACK_MS, MAX_DARK, MAX_PAGE_BYTES, RETENTION_MS, SETTLE_MS, type SourceDeps, UNFINISHED_CALLS } from "./events.js";
