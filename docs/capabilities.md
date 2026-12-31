@@ -129,8 +129,8 @@ Permissions are allowed by default under `access: "all"`: every non-denied metho
 the person's OpenCode ask or deny rules still apply through the permission gate. Under `ask-changes` every mutating
 method (any non-read class and any method that commits a plan, including `run_query`) asks first; under `read-only`
 mutating methods are off and reads run. A manifest `effect: "deny"` turns a method off at every level. The billed
-reads and commits declare `effect: "ask"` as their confirmation marker; the prompt comes from the access level or the
-person's own ask or deny rule.
+reads and commits declare `effect: "ask"` as their confirmation marker; the marker does not itself prompt under
+`all`, and a prompt comes from `ask-changes` for mutating methods or from the person's own ask or deny rule.
 
 ## Sources
 

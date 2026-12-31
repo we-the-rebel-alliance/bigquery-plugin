@@ -7,7 +7,7 @@ import { harness } from "../support/harness.js";
 
 describe("v2 manifest", () => {
   test("the package is the v2 release with exact host support and Google-only egress", () => {
-    expect(packageFile.version).toBe("0.0.9");
+    expect(packageFile.version).toBe("0.0.10");
     expect(manifest.version).toBe(2);
     expect(manifest.plugin.name).toBe("bigquery");
     expect(manifest.plugin.host).toEqual({ opencode: "2.6.7", tested: [] });

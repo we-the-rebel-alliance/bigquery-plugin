@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.0.10] - 2026-12-30
+
+- **Canonical README:** reorders the README to the canonical ten sections with separate `## Capabilities` and `## Errors` sections, and pins installation to `#v0.0.10`.
+- **Sources and actions coverage:** documents all six sources and all eight actions in the shipped skills, including the `bigquery.datasets`, `bigquery.tables` and `bigquery.routines` list snapshots and every planner and commit pair.
+- **Permissions wording:** removes stale permission copy from the README, docs and skills so they describe allow-by-default under `options.access: "all"`: `ask-changes` asks before mutating methods, `read-only` refuses them, and explicit user ask or deny rules always apply.
+- **Workflow pin:** pins `reusable-plugin-ci.yml` to commit `b05dc2ef3d171ecce412b4bae157f82f879744ac` and keeps `reusable-plugin-release.yml` at `676c58ee37ae4d3661ffca68150f37bfe84adabc`.
+- **Release metadata:** updates `package.json`, `package-lock.json`, `fixtures/conformance.json`, docs, skills and tests to `0.0.10`, and rebuilds `dist/index.js`.
+
 ## 0.0.9 (2026-12-30)
 
 - **Contract `v0.8.3`:** moves to `plugin-contract` `v0.8.3`, commit `cccf84a31421717b335bde9f7d06bf86e5a863ec`, over the same `git+https://` pin.
