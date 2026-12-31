@@ -9,6 +9,22 @@ const LOCATION = "US";
 const HOST = "https://bigquery.googleapis.com/bigquery/v2";
 const WRITE_SCOPE = "https://www.googleapis.com/auth/bigquery.insertdata";
 
+const SEARCH_FIELDS = [
+  { name: "table_catalog", type: "STRING", mode: "NULLABLE" },
+  { name: "table_schema", type: "STRING", mode: "NULLABLE" },
+  { name: "table_name", type: "STRING", mode: "NULLABLE" },
+  { name: "column_name", type: "STRING", mode: "NULLABLE" },
+  { name: "field_path", type: "STRING", mode: "NULLABLE" },
+  { name: "description", type: "STRING", mode: "NULLABLE" },
+];
+const PARTITION_FIELDS = [
+  { name: "table_name", type: "STRING", mode: "NULLABLE" },
+  { name: "partition_id", type: "STRING", mode: "NULLABLE" },
+  { name: "total_rows", type: "INT64", mode: "NULLABLE" },
+  { name: "total_billable_bytes", type: "INT64", mode: "NULLABLE" },
+  { name: "last_modified_time", type: "TIMESTAMP", mode: "NULLABLE" },
+];
+
 type Json = Record<string, unknown>;
 
 export interface SyntheticJob {
@@ -41,6 +57,7 @@ export interface SyntheticTable {
   readonly numRows: string;
   readonly lastModifiedTime: string;
   readonly schema: { readonly fields: readonly Json[] };
+  readonly rows: readonly Json[];
   readonly rowAccessPolicy?: boolean;
   readonly description?: string;
 }
@@ -53,7 +70,7 @@ export interface SyntheticState {
   readonly grants: { readonly jobId: string; readonly table: string; readonly sql: string }[];
   readonly exports: { readonly jobId: string; readonly uri: string; readonly source: string }[];
   readonly reservations: { readonly jobId: string; readonly name: string }[];
-  readonly deletes: { readonly jobId: string; readonly target: string }[];
+  readonly deletes: { readonly jobId: string; readonly target: string; readonly affectedRows: number; readonly remainingRows: number }[];
   readonly jobs: Record<string, SyntheticJob>;
   readonly cancels: { readonly jobId: string; readonly at: number }[];
 }
@@ -90,7 +107,11 @@ const tableRef = (tableId: string, projectId = PROJECT, datasetId = DATASET) => 
 
 const tableKey = (projectId: string, datasetId: string, tableId: string) => `${projectId}.${datasetId}.${tableId}`;
 
-function baseTable(tableId: string, rowAccessPolicy = false): SyntheticTable {
+function rowsCopy(): Json[] {
+  return JSON.parse(JSON.stringify(ROWS)) as Json[];
+}
+
+function baseTable(tableId: string, rowAccessPolicy = false, rows: readonly Json[] = rowsCopy()): SyntheticTable {
   return {
     projectId: PROJECT,
     datasetId: DATASET,
@@ -99,9 +120,10 @@ function baseTable(tableId: string, rowAccessPolicy = false): SyntheticTable {
     location: LOCATION,
     etag: "etag_1",
     numBytes: "4096",
-    numRows: "2",
+    numRows: String(rows.length),
     lastModifiedTime: String(NOW - 90_000),
     schema: { fields: [...FIELDS] },
+    rows: [...rows],
     ...(rowAccessPolicy ? { rowAccessPolicy: true } : {}),
   };
 }
@@ -115,9 +137,9 @@ function initialState(now: number): SyntheticState {
     tables: {
       [`${PROJECT}.${DATASET}.orders`]: orders,
       [`${PROJECT}.${DATASET}.restricted_orders`]: restricted,
-      [`${PROJECT}.${DATASET}.orders_mv`]: { ...baseTable("orders_mv"), type: "MATERIALIZED_VIEW", numBytes: "0", numRows: "0" },
-      [`${PROJECT}.${DATASET}.orders_view`]: { ...baseTable("orders_view"), type: "VIEW", numBytes: "0", numRows: "0" },
-      [`${PROJECT}.${DATASET}.restricted_view`]: { ...baseTable("restricted_view", true), type: "VIEW", numBytes: "0", numRows: "0" },
+      [`${PROJECT}.${DATASET}.orders_mv`]: { ...baseTable("orders_mv", false, []), type: "MATERIALIZED_VIEW", numBytes: "0" },
+      [`${PROJECT}.${DATASET}.orders_view`]: { ...baseTable("orders_view", false, []), type: "VIEW", numBytes: "0" },
+      [`${PROJECT}.${DATASET}.restricted_view`]: { ...baseTable("restricted_view", true, []), type: "VIEW", numBytes: "0" },
     },
     routines: [
       {
@@ -177,6 +199,24 @@ function statisticsFor(sql: string): Json {
     totalBytesProcessedAccuracy: "PRECISE",
     schema: { fields: [...FIELDS] },
   };
+  if (text.includes("INFORMATION_SCHEMA.PARTITIONS")) {
+    return {
+      statementType: "SELECT",
+      referencedTables: [],
+      totalBytesProcessed: "1048576",
+      totalBytesProcessedAccuracy: "PRECISE",
+      schema: { fields: [...PARTITION_FIELDS] },
+    };
+  }
+  if (text.includes("INFORMATION_SCHEMA.COLUMN_FIELD_PATHS")) {
+    return {
+      statementType: "SELECT",
+      referencedTables: [],
+      totalBytesProcessed: "10485760",
+      totalBytesProcessedAccuracy: "PRECISE",
+      schema: { fields: [...SEARCH_FIELDS] },
+    };
+  }
   if (text.startsWith("CREATE TABLE")) {
     const target = parseTableName(sql, `${PROJECT}.${DATASET}.orders_copy`);
     const [, datasetId = DATASET, tableId = "orders_copy"] = target.split(".");
@@ -191,7 +231,7 @@ function statisticsFor(sql: string): Json {
     };
   }
   if (text.startsWith("DELETE")) {
-    return { statementType: "DELETE", ...orders, numDmlAffectedRows: "3" };
+    return { statementType: "DELETE", ...orders };
   }
   if (text.startsWith("GRANT")) {
     const target = parseTableName(sql, `${PROJECT}.${DATASET}.orders`);
@@ -289,6 +329,63 @@ export function syntheticBigQuery(start = NOW): SyntheticBigQuery {
     const labels = configuration?.labels ?? {};
     const bytesProcessed = Number(stats["totalBytesProcessed"] ?? "0");
     const statementType = String(stats["statementType"] ?? "SELECT");
+    const upper = sql.trim().toUpperCase();
+    let numDmlAffectedRows = typeof stats["numDmlAffectedRows"] === "string" ? Number(stats["numDmlAffectedRows"]) : undefined;
+    let effect: { readonly operation: string; readonly target: string; readonly detail: Json } | undefined;
+    if (upper.startsWith("CREATE TABLE")) {
+      const target = parseTableName(sql, `${PROJECT}.${DATASET}.orders_copy`);
+      const [projectIdTarget = PROJECT, datasetId = DATASET, tableId = "orders_copy"] = target.split(".");
+      const existing = state.tables[tableKey(projectIdTarget, datasetId, tableId)];
+      const rows = existing?.rows ?? [];
+      state.tables[tableKey(projectIdTarget, datasetId, tableId)] = {
+        ...(existing ?? baseTable(tableId, false, rows)),
+        projectId: projectIdTarget,
+        datasetId,
+        tableId,
+        rows,
+        numRows: String(rows.length),
+        lastModifiedTime: String(now),
+        etag: `etag_${jobId}`,
+      };
+      effect = { operation: "jobs.insert/CREATE_TABLE", target, detail: { statementType } };
+    } else if (upper.startsWith("DELETE")) {
+      const target = parseTableName(sql, `${PROJECT}.${DATASET}.orders`);
+      const [projectIdTarget = PROJECT, datasetId = DATASET, tableId = "orders"] = target.split(".");
+      const key = tableKey(projectIdTarget, datasetId, tableId);
+      const existing = state.tables[key];
+      const rows = existing?.rows ?? [];
+      const match = /order_id\s*=\s*([0-9]+)/i.exec(sql);
+      const kept = match === null ? [] : rows.filter((row) => {
+        const cells = Array.isArray(row["f"]) ? (row["f"] as { readonly v?: string }[]) : [];
+        return cells[0]?.v !== match[1];
+      });
+      const affected = rows.length - kept.length;
+      numDmlAffectedRows = affected;
+      if (existing !== undefined) {
+        state.tables[key] = {
+          ...existing,
+          rows: kept,
+          numRows: String(kept.length),
+          lastModifiedTime: String(now),
+          etag: `etag_${jobId}`,
+        };
+      }
+      state.deletes.push({ jobId, target, affectedRows: affected, remainingRows: kept.length });
+      effect = { operation: "jobs.insert/DELETE", target, detail: { statementType, affectedRows: affected } };
+    } else if (upper.startsWith("GRANT")) {
+      const target = parseTableName(sql, `${PROJECT}.${DATASET}.orders`);
+      state.grants.push({ jobId, table: target, sql });
+      effect = { operation: "jobs.insert/GRANT_ON_TABLE", target, detail: { statementType } };
+    } else if (upper.startsWith("EXPORT DATA")) {
+      const uri = /uri\s*=\s*'([^']+)'/i.exec(sql)?.[1] ?? "gs://synthetic-exports/out-*.csv";
+      const source = parseTableName(sql, `${PROJECT}.${DATASET}.orders`);
+      state.exports.push({ jobId, uri, source });
+      effect = { operation: "jobs.insert/EXPORT_DATA", target: source, detail: { statementType, uri } };
+    } else if (upper.startsWith("CREATE RESERVATION")) {
+      const name = /`([^`]+)`/.exec(sql)?.[1] ?? `${PROJECT}.us.daily`;
+      state.reservations.push({ jobId, name });
+      effect = { operation: "jobs.insert/CREATE_RESERVATION", target: name, detail: { statementType } };
+    }
     const job: SyntheticJob = {
       jobId,
       projectId,
@@ -300,47 +397,16 @@ export function syntheticBigQuery(start = NOW): SyntheticBigQuery {
       endTime: now,
       labels: { ...labels },
       bytesProcessed,
-      bytesBilled: statementType === "CREATE_RESERVATION" ? 0 : 1048576,
+      bytesBilled: statementType === "CREATE_RESERVATION" ? 0 : Math.max(1048576, bytesProcessed),
       cacheHit: false,
       ...(typeof stats["ddlOperationPerformed"] === "string" ? { ddlOperationPerformed: stats["ddlOperationPerformed"] } : {}),
-      ...(typeof stats["numDmlAffectedRows"] === "string" ? { numDmlAffectedRows: Number(stats["numDmlAffectedRows"]) } : {}),
+      ...(numDmlAffectedRows === undefined ? {} : { numDmlAffectedRows }),
       ...(Array.isArray(stats["referencedTables"])
         ? { referencedTables: stats["referencedTables"] as { projectId: string; datasetId: string; tableId: string }[] }
         : {}),
     };
     state.jobs[jobId] = job;
-    const upper = sql.trim().toUpperCase();
-    if (upper.startsWith("CREATE TABLE")) {
-      const target = parseTableName(sql, `${PROJECT}.${DATASET}.orders_copy`);
-      const [projectIdTarget = PROJECT, datasetId = DATASET, tableId = "orders_copy"] = target.split(".");
-      const existing = state.tables[tableKey(projectIdTarget, datasetId, tableId)];
-      state.tables[tableKey(projectIdTarget, datasetId, tableId)] = {
-        ...(existing ?? baseTable(tableId)),
-        projectId: projectIdTarget,
-        datasetId,
-        tableId,
-        lastModifiedTime: String(now),
-        etag: `etag_${jobId}`,
-      };
-      recordEffect("jobs.insert/CREATE_TABLE", target, jobId, { statementType });
-    } else if (upper.startsWith("DELETE")) {
-      const target = parseTableName(sql, `${PROJECT}.${DATASET}.orders`);
-      state.deletes.push({ jobId, target });
-      recordEffect("jobs.insert/DELETE", target, jobId, { statementType, affectedRows: 3 });
-    } else if (upper.startsWith("GRANT")) {
-      const target = parseTableName(sql, `${PROJECT}.${DATASET}.orders`);
-      state.grants.push({ jobId, table: target, sql });
-      recordEffect("jobs.insert/GRANT_ON_TABLE", target, jobId, { statementType });
-    } else if (upper.startsWith("EXPORT DATA")) {
-      const uri = /uri\s*=\s*'([^']+)'/i.exec(sql)?.[1] ?? "gs://synthetic-exports/out-*.csv";
-      const source = parseTableName(sql, `${PROJECT}.${DATASET}.orders`);
-      state.exports.push({ jobId, uri, source });
-      recordEffect("jobs.insert/EXPORT_DATA", source, jobId, { statementType, uri });
-    } else if (upper.startsWith("CREATE RESERVATION")) {
-      const name = /`([^`]+)`/.exec(sql)?.[1] ?? `${PROJECT}.us.daily`;
-      state.reservations.push({ jobId, name });
-      recordEffect("jobs.insert/CREATE_RESERVATION", name, jobId, { statementType });
-    }
+    if (effect !== undefined) recordEffect(effect.operation, effect.target, jobId, effect.detail);
     return job;
   };
 
@@ -426,7 +492,11 @@ export function syntheticBigQuery(start = NOW): SyntheticBigQuery {
       );
     }
     const tableData = /^\/projects\/([^/]+)\/datasets\/([^/]+)\/tables\/([^/]+)\/data$/.exec(path);
-    if (method === "GET" && tableData !== null) return json({ totalRows: String(ROWS.length), rows: ROWS }, 200, now);
+    if (method === "GET" && tableData !== null) {
+      const table = state.tables[tableKey(decodeURIComponent(tableData[1]!), decodeURIComponent(tableData[2]!), decodeURIComponent(tableData[3]!))];
+      if (table === undefined) return failure(404, "notFound", "Table not found", now);
+      return json({ totalRows: String(table.rows.length), rows: table.rows }, 200, now);
+    }
     const policies = /^\/projects\/([^/]+)\/datasets\/([^/]+)\/tables\/([^/]+)\/rowAccessPolicies$/.exec(path);
     if (method === "GET" && policies !== null) {
       const table = state.tables[tableKey(decodeURIComponent(policies[1]!), decodeURIComponent(policies[2]!), decodeURIComponent(policies[3]!))];
@@ -484,7 +554,6 @@ export function syntheticBigQuery(start = NOW): SyntheticBigQuery {
     if (method === "POST" && jobsInsert !== null) {
       const projectId = decodeURIComponent(jobsInsert[1]!);
       const sql = sqlOf(body);
-      if (/INFORMATION_SCHEMA/i.test(sql)) return failure(403, "accessDenied", "Access Denied: Table alpha-analytics:sales.INFORMATION_SCHEMA.COLUMN_FIELD_PATHS", now);
       const reference = (body as { jobReference?: { jobId?: string; projectId?: string; location?: string } } | undefined)?.jobReference;
       const location = reference?.location ?? LOCATION;
       const project = reference?.projectId ?? projectId;
@@ -569,32 +638,45 @@ export function syntheticBigQuery(start = NOW): SyntheticBigQuery {
         );
       }
       const profile = /AS column_name/i.test(job.sql);
-      const fields = profile
-        ? [
-            { name: "column_name", type: "STRING", mode: "NULLABLE" },
-            { name: "nulls", type: "INT64", mode: "NULLABLE" },
-            { name: "distinct_approx", type: "INT64", mode: "NULLABLE" },
-            { name: "min_value", type: "STRING", mode: "NULLABLE" },
-            { name: "max_value", type: "STRING", mode: "NULLABLE" },
-            { name: "quantiles", type: "STRING", mode: "NULLABLE" },
-            { name: "top_values", type: "STRING", mode: "NULLABLE" },
-          ]
-        : [...FIELDS];
-      const rows = profile
-        ? [
-            {
-              f: [
-                { v: "order_id" },
-                { v: "0" },
-                { v: "2" },
-                { v: "1" },
-                { v: "2" },
-                { v: "[1,1,1,1,2]" },
-                { v: '[[1,1],[2,1]]' },
-              ],
-            },
-          ]
-        : ROWS;
+      const search = /INFORMATION_SCHEMA\.COLUMN_FIELD_PATHS/i.test(job.sql);
+      const partitions = /INFORMATION_SCHEMA\.PARTITIONS/i.test(job.sql);
+      const fields = search
+        ? [...SEARCH_FIELDS]
+        : partitions
+          ? [...PARTITION_FIELDS]
+          : profile
+            ? [
+                { name: "column_name", type: "STRING", mode: "NULLABLE" },
+                { name: "nulls", type: "INT64", mode: "NULLABLE" },
+                { name: "distinct_approx", type: "INT64", mode: "NULLABLE" },
+                { name: "min_value", type: "STRING", mode: "NULLABLE" },
+                { name: "max_value", type: "STRING", mode: "NULLABLE" },
+                { name: "quantiles", type: "STRING", mode: "NULLABLE" },
+                { name: "top_values", type: "STRING", mode: "NULLABLE" },
+              ]
+            : [...FIELDS];
+      const rows = search
+        ? [{ f: [{ v: PROJECT }, { v: DATASET }, { v: "orders" }, { v: "order_id" }, { v: "order_id" }, { v: "the order identifier" }] }]
+        : partitions
+          ? [
+              { f: [{ v: "orders" }, { v: "20261119" }, { v: "1" }, { v: "1024" }, { v: "2026-11-19T00:00:00.000Z" }] },
+              { f: [{ v: "orders" }, { v: "20261120" }, { v: "1" }, { v: "1024" }, { v: "2026-11-20T00:00:00.000Z" }] },
+            ]
+          : profile
+            ? [
+                {
+                  f: [
+                    { v: "order_id" },
+                    { v: "0" },
+                    { v: "2" },
+                    { v: "1" },
+                    { v: "2" },
+                    { v: "[1,1,1,1,2]" },
+                    { v: '[[1,1],[2,1]]' },
+                  ],
+                },
+              ]
+            : ROWS;
       return json(
         {
           kind: "bigquery#getQueryResultsResponse",

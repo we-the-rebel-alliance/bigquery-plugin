@@ -1,11 +1,12 @@
 // Real-host evidence for confirmation, replay and cursor behaviour. Every question is answered through the embedded
 // OpenCode 2.6.7 host, and every provider call goes to the deterministic synthetic BigQuery backend whose state a test
 // reads directly. No test calls a real provider or changes a real resource.
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, describe, expect, test } from "vitest";
+import { afterEach, describe, expect, test } from "vitest";
 import { PROJECT } from "../support/google.js";
-import { cleanupHostRuntime, createRealHost, type HostWorkspace, hostWorkspace, type PermissionRule, type RealHost } from "../support/real-host.js";
+import { createRealHost, type HostWorkspace, hostWorkspace, type PermissionRule, type RealHost } from "../support/real-host.js";
 import { type SyntheticBigQuery, syntheticBigQuery } from "../support/synthetic-bigquery.js";
 import { NOW } from "../support/time.js";
 
@@ -27,9 +28,21 @@ afterEach(async () => {
   while (workspaces.length > 0) workspaces.pop()!.close();
 });
 
-afterAll(() => {
-  cleanupHostRuntime();
-});
+const EXPECTED_SAVED_ROWS = [
+  { order_id: 1, order_date: "2026-11-19", total: "120.50" },
+  { order_id: 2, order_date: "2026-11-20", total: "80.25" },
+];
+
+function savedRows(path: string): unknown[] {
+  return readFileSync(path, "utf8")
+    .trim()
+    .split("\n")
+    .map((line) => JSON.parse(line) as unknown);
+}
+
+function sha256Of(path: string): string {
+  return createHash("sha256").update(readFileSync(path)).digest("hex");
+}
 
 function baseOptions(workspace: HostWorkspace, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
@@ -117,23 +130,28 @@ describe("the built plugin's real-host confirmation and replay evidence", () => 
     const host = await realHost(workspace, backend, baseOptions(workspace), rules);
 
     for (const entry of COMMIT_CASES) {
+      const savePath = entry.name === "save" ? join(workspace.root, "saved.jsonl") : undefined;
+      if (savePath !== undefined) expect(existsSync(savePath), "the save file starts absent").toBe(false);
       const planned = await host.call(entry.plan, entry.input(workspace), "approve");
       expect(planned.ok, `${entry.plan}: ${planned.message ?? ""}`).toBe(true);
       const planId = (planned.output as { planId?: string }).planId;
       expect(typeof planId, entry.plan).toBe("string");
+      if (savePath !== undefined) expect(existsSync(savePath), "planning a save writes no file").toBe(false);
 
       const requestsBeforeDeny = providerRequests(backend);
       const effectsBeforeDeny = effectCount(backend);
       const jobsBeforeDeny = jobIds(backend);
       const stateBeforeDeny = JSON.stringify(backend.state);
+      const askedBeforeDeny = host.asked.length;
       const denied = await host.call(entry.commit, { planId }, "deny");
       expect(denied.ok, entry.name).toBe(false);
       expect(denied.code, entry.name).toBe("PERMISSION_DENIED");
-      expect(host.asked.some((ask) => ask.action === `bigquery.${entry.commit}` && ask.decision === "deny"), entry.commit).toBe(true);
+      expect(host.asked.slice(askedBeforeDeny).some((ask) => ask.action === `bigquery.${entry.commit}` && ask.decision === "deny"), entry.commit).toBe(true);
       expect(providerRequests(backend), `${entry.name} denied request`).toBe(requestsBeforeDeny);
       expect(effectCount(backend), `${entry.name} denied effect`).toBe(effectsBeforeDeny);
       expect(jobIds(backend), `${entry.name} denied job`).toEqual(jobsBeforeDeny);
       expect(JSON.stringify(backend.state), entry.name).toBe(stateBeforeDeny);
+      if (savePath !== undefined) expect(existsSync(savePath), "a declined save writes no file").toBe(false);
 
       const fresh = await host.call(entry.plan, entry.input(workspace), "approve");
       expect(fresh.ok, `${entry.plan} fresh: ${fresh.message ?? ""}`).toBe(true);
@@ -144,28 +162,36 @@ describe("the built plugin's real-host confirmation and replay evidence", () => 
       const jobsBefore = jobIds(backend);
       const requestsBefore = providerRequests(backend);
       const resourceBefore = resourceState(backend);
+      const askedBeforeApprove = host.asked.length;
       const approved = await host.call(entry.commit, { planId: freshId }, "approve");
       expect(approved.ok, `${entry.commit} approved: ${approved.message ?? ""}`).toBe(true);
-      expect(host.asked.some((ask) => ask.action === `bigquery.${entry.commit}` && ask.decision === "approve"), entry.commit).toBe(true);
+      expect(host.asked.slice(askedBeforeApprove).some((ask) => ask.action === `bigquery.${entry.commit}` && ask.decision === "approve"), entry.commit).toBe(true);
 
       if (entry.name === "save") {
-        const path = join(workspace.root, "saved.jsonl");
+        const path = savePath!;
         expect(existsSync(path), "approved save wrote its file").toBe(true);
-        expect(readFileSync(path, "utf8").trim().split("\n")).toHaveLength(2);
+        expect(savedRows(path)).toEqual(EXPECTED_SAVED_ROWS);
         expect(effectCount(backend), "save has no provider write effect").toBe(effectsBefore);
         expect(jobIds(backend), "save submits no job").toEqual(jobsBefore);
         expect(resourceState(backend), "save changes no resource").toBe(resourceBefore);
-        expect((approved.output as { output?: { path?: string; rows?: number } }).output).toMatchObject({ path, rows: 2 });
+        const output = (approved.output as { output?: { path?: string; rows?: number; bytes?: number; sha256?: string } }).output;
+        expect(output).toMatchObject({ path, rows: 2, bytes: statSync(path).size, sha256: sha256Of(path) });
       } else {
         const delta = backend.effects.slice(effectsBefore);
         expect(delta, entry.name).toHaveLength(1);
         expect(delta[0]).toMatchObject({ operation: entry.operation, target: entry.target });
         expect(jobIds(backend), entry.name).toHaveLength(jobsBefore.length + 1);
-        const output = (approved.output as { output?: { job?: { project?: string; jobId?: string } } }).output;
+        const output = (approved.output as { output?: { job?: { project?: string; jobId?: string }; affectedRows?: number } }).output;
         expect(output?.job?.project, entry.name).toBe(PROJECT);
         expect(output?.job?.jobId, entry.name).toBe(delta[0]?.jobId);
         expect(backend.job(output?.job?.jobId ?? ""), entry.name).toBeDefined();
         expect(providerRequests(backend), entry.name).toBeGreaterThan(requestsBefore);
+        if (entry.name === "delete") {
+          expect(output?.affectedRows, "delete reports its truthful affected row count").toBe(1);
+          expect(backend.job(output?.job?.jobId ?? "")?.numDmlAffectedRows).toBe(1);
+          expect(backend.table(`${PROJECT}.sales.orders`)?.rows).toHaveLength(1);
+          expect(backend.state.deletes.at(-1)).toMatchObject({ jobId: output?.job?.jobId, target: `${PROJECT}.sales.orders`, affectedRows: 1, remainingRows: 1 });
+        }
       }
     }
     expect(backend.state.tables[`${PROJECT}.sales.orders_copy`]).toBeDefined();
@@ -173,6 +199,9 @@ describe("the built plugin's real-host confirmation and replay evidence", () => 
     expect(backend.state.exports).toHaveLength(1);
     expect(backend.state.grants).toHaveLength(1);
     expect(backend.state.reservations).toHaveLength(1);
+    const sampled = await host.call("table", { project: PROJECT, dataset: "sales", table: "orders", sample: 2 }, "approve");
+    expect(sampled.ok, sampled.message ?? "").toBe(true);
+    expect((sampled.output as { sample?: unknown }).sample).toEqual([[2, "2026-11-20", "80.25"]]);
   }, 60_000);
 
   test("lost replies, same-plan replay and host restart preserve the operation and state while a new plan is distinct", async () => {
@@ -183,7 +212,8 @@ describe("the built plugin's real-host confirmation and replay evidence", () => 
     const rules: PermissionRule[] = COMMIT_CASES.map((entry) => ({ action: `bigquery.${entry.commit}`, resource: "*", effect: "ask" }));
     const options = baseOptions(workspace);
     let host = await realHost(workspace, backend, options, rules);
-    const firstOutputs = new Map<string, { output: unknown; jobId?: string; filePath?: string; fileSize?: number; fileMtime?: bigint }>();
+    const firstHostPid = host.pid;
+    const firstOutputs = new Map<string, { output: unknown; jobId?: string; saveContent?: string; saveHash?: string }>();
     const planIds = new Map<string, string>();
 
     for (const entry of COMMIT_CASES) {
@@ -192,33 +222,91 @@ describe("the built plugin's real-host confirmation and replay evidence", () => 
       const planId = (planned.output as { planId: string }).planId;
       planIds.set(entry.name, planId);
 
-      // The host processes the commit, but the caller loses the reply. The answer is kept only to compare against replay.
-      const lost = await host.call(entry.commit, { planId }, "approve");
-      expect(lost.ok, `${entry.commit} lost reply: ${lost.message ?? ""}`).toBe(true);
-      const first = lost.output;
-      const jobId = (first as { output?: { job?: { jobId?: string } } }).output?.job?.jobId;
-      const filePath = entry.name === "save" ? join(workspace.root, "saved.jsonl") : undefined;
-      const fileSize = filePath === undefined ? undefined : statSync(filePath).size;
-      const fileMtime = filePath === undefined ? undefined : statSync(filePath, { bigint: true }).mtimeNs;
-      firstOutputs.set(entry.name, { output: first, ...(jobId === undefined ? {} : { jobId }), ...(filePath === undefined ? {} : { filePath, fileSize, fileMtime }) });
+      const savePath = entry.name === "save" ? join(workspace.root, "saved.jsonl") : undefined;
+      const effectsBeforeLost = effectCount(backend);
+      const jobsBeforeLost = jobIds(backend);
+      const requestsBeforeLost = providerRequests(backend);
+      const stateBeforeLost = JSON.stringify(backend.state);
+      const askedBeforeLost = host.asked.length;
+      // The child drops the RPC reply after the host has completed the accepted call.
+      const lost = await host.call(entry.commit, { planId }, "approve", { loseReply: true });
+      expect(lost).toMatchObject({ ok: false, code: "REPLY_LOST" });
+      expect("output" in lost).toBe(false);
+      expect(host.asked.slice(askedBeforeLost).some((ask) => ask.action === `bigquery.${entry.commit}` && ask.decision === "approve"), entry.commit).toBe(true);
 
-      const effectsAfterFirst = effectCount(backend);
-      const jobsAfterFirst = jobIds(backend);
-      const requestsAfterFirst = providerRequests(backend);
-      const stateAfterFirst = JSON.stringify(backend.state);
-      const repeated = await host.call(entry.commit, { planId }, "approve");
-      expect(repeated.ok, `${entry.commit} repeat: ${repeated.message ?? ""}`).toBe(true);
-      expect(repeated.output, entry.name).toEqual(first);
-      expect(effectCount(backend), `${entry.name} repeat effect`).toBe(effectsAfterFirst);
-      expect(jobIds(backend), `${entry.name} repeat job`).toEqual(jobsAfterFirst);
-      expect(providerRequests(backend), `${entry.name} repeat request`).toBe(requestsAfterFirst);
-      expect(JSON.stringify(backend.state), `${entry.name} repeat state`).toBe(stateAfterFirst);
-      if (filePath !== undefined) {
-        expect(statSync(filePath, { bigint: true }).mtimeNs, "save replay rewrote the file").toBe(fileMtime);
+      // Verify the accepted provider operation and final state independently of the dropped reply.
+      let independentlyObservedJobId: string | undefined;
+      let lostSaveContent: string | undefined;
+      let lostSaveHash: string | undefined;
+      if (savePath !== undefined) {
+        expect(existsSync(savePath), "the accepted save wrote its file despite the lost reply").toBe(true);
+        lostSaveContent = readFileSync(savePath, "utf8");
+        expect(savedRows(savePath)).toEqual(EXPECTED_SAVED_ROWS);
+        lostSaveHash = sha256Of(savePath);
+        expect(effectCount(backend), "save has no provider write effect").toBe(effectsBeforeLost);
+        expect(jobIds(backend), "save submits no job").toEqual(jobsBeforeLost);
+        expect(JSON.stringify(backend.state), "save changes no provider state").toBe(stateBeforeLost);
+        expect(providerRequests(backend), "save reads the finished job after acceptance").toBeGreaterThan(requestsBeforeLost);
+      } else {
+        const delta = backend.effects.slice(effectsBeforeLost);
+        expect(delta, entry.name).toHaveLength(1);
+        expect(delta[0]).toMatchObject({ operation: entry.operation, target: entry.target });
+        independentlyObservedJobId = delta[0]?.jobId;
+        expect(independentlyObservedJobId, entry.name).toBeDefined();
+        expect(jobIds(backend), entry.name).toHaveLength(jobsBeforeLost.length + 1);
+        expect(jobIds(backend), entry.name).toContain(independentlyObservedJobId);
+        expect(backend.job(independentlyObservedJobId!)).toMatchObject({ statementType: entry.name === "admin" ? "CREATE_RESERVATION" : entry.name === "delete" ? "DELETE" : entry.name === "export" ? "EXPORT_DATA" : entry.name === "share" ? "GRANT_ON_TABLE" : "CREATE_TABLE", state: "DONE" });
+        expect(JSON.stringify(backend.state), entry.name).not.toBe(stateBeforeLost);
+        expect(providerRequests(backend), entry.name).toBeGreaterThan(requestsBeforeLost);
       }
+      const effectsAfterLost = effectCount(backend);
+      const jobsAfterLost = jobIds(backend);
+      const requestsAfterLost = providerRequests(backend);
+      const stateAfterLost = JSON.stringify(backend.state);
+
+      // A declined permission question still rejects the replay before any provider work.
+      const askedBeforeDeny = host.asked.length;
+      const rejected = await host.call(entry.commit, { planId }, "deny");
+      expect(rejected).toMatchObject({ ok: false, code: "PERMISSION_DENIED" });
+      expect(host.asked.slice(askedBeforeDeny).some((ask) => ask.action === `bigquery.${entry.commit}` && ask.decision === "deny"), entry.commit).toBe(true);
+      expect(providerRequests(backend), `${entry.name} rejected replay request`).toBe(requestsAfterLost);
+      expect(effectCount(backend), `${entry.name} rejected replay effect`).toBe(effectsAfterLost);
+      expect(jobIds(backend), `${entry.name} rejected replay job`).toEqual(jobsAfterLost);
+      expect(JSON.stringify(backend.state), `${entry.name} rejected replay state`).toBe(stateAfterLost);
+      if (savePath !== undefined) expect(readFileSync(savePath, "utf8"), "a rejected replay does not rewrite the file").toBe(lostSaveContent);
+
+      // An approved replay returns the stored result once, without another provider operation or state change.
+      const askedBeforeReplay = host.asked.length;
+      const repeated = await host.call(entry.commit, { planId }, "approve");
+      expect(repeated.ok, `${entry.commit} replay: ${repeated.message ?? ""}`).toBe(true);
+      expect(host.asked.slice(askedBeforeReplay).some((ask) => ask.action === `bigquery.${entry.commit}` && ask.decision === "approve"), entry.commit).toBe(true);
+      if (savePath !== undefined) {
+        expect(readFileSync(savePath, "utf8"), "replay leaves the saved file bytes unchanged").toBe(lostSaveContent);
+        expect(sha256Of(savePath)).toBe(lostSaveHash);
+        expect((repeated.output as { output?: { path?: string; rows?: number; bytes?: number; sha256?: string } }).output).toMatchObject({
+          path: savePath,
+          rows: 2,
+          bytes: statSync(savePath).size,
+          sha256: lostSaveHash,
+        });
+      } else {
+        const output = (repeated.output as { output?: { job?: { project?: string; jobId?: string } } }).output;
+        expect(output?.job?.project, entry.name).toBe(PROJECT);
+        expect(output?.job?.jobId, entry.name).toBe(independentlyObservedJobId);
+        expect(backend.job(output?.job?.jobId ?? ""), entry.name).toBeDefined();
+      }
+      expect(providerRequests(backend), `${entry.name} replay request`).toBe(requestsAfterLost);
+      expect(effectCount(backend), `${entry.name} replay effect`).toBe(effectsAfterLost);
+      expect(jobIds(backend), `${entry.name} replay job`).toEqual(jobsAfterLost);
+      expect(JSON.stringify(backend.state), `${entry.name} replay state`).toBe(stateAfterLost);
+      firstOutputs.set(entry.name, {
+        output: repeated.output,
+        ...(independentlyObservedJobId === undefined ? {} : { jobId: independentlyObservedJobId }),
+        ...(lostSaveContent === undefined ? {} : { saveContent: lostSaveContent, saveHash: lostSaveHash }),
+      });
     }
 
-    // Restart the real host on the same workspace and verify the durable journal replays all six plans once.
+    // Restart the real host in a fresh process on the same workspace and verify the durable journal replays all six.
     await host.close();
     hosts.pop();
     const savedEffects = effectCount(backend);
@@ -226,17 +314,29 @@ describe("the built plugin's real-host confirmation and replay evidence", () => 
     const savedState = JSON.stringify(backend.state);
     const savedRequests = providerRequests(backend);
     host = await realHost(workspace, backend, options, rules);
+    expect(host.pid).not.toBe(firstHostPid);
     for (const entry of COMMIT_CASES) {
       const planId = planIds.get(entry.name)!;
       const before = providerRequests(backend);
+      const askedBefore = host.asked.length;
       const replayed = await host.call(entry.commit, { planId }, "approve");
       expect(replayed.ok, `${entry.commit} after restart: ${replayed.message ?? ""}`).toBe(true);
+      expect(host.asked.slice(askedBefore).some((ask) => ask.action === `bigquery.${entry.commit}` && ask.decision === "approve"), entry.commit).toBe(true);
       expect(replayed.output, `${entry.name} restart replay`).toEqual(firstOutputs.get(entry.name)?.output);
       expect(providerRequests(backend), `${entry.name} restart replay request`).toBe(before);
       expect(effectCount(backend), `${entry.name} restart replay effect`).toBe(savedEffects);
       expect(jobIds(backend), `${entry.name} restart replay job`).toEqual(savedJobs);
       expect(JSON.stringify(backend.state), `${entry.name} restart replay state`).toBe(savedState);
       expect(savedRequests).toBe(providerRequests(backend));
+      if (entry.name === "save") {
+        const path = join(workspace.root, "saved.jsonl");
+        expect(readFileSync(path, "utf8"), "restarted replay keeps the saved file content").toBe(firstOutputs.get(entry.name)?.saveContent);
+        expect(sha256Of(path)).toBe(firstOutputs.get(entry.name)?.saveHash);
+        expect(savedRows(path)).toEqual(EXPECTED_SAVED_ROWS);
+      } else {
+        const output = (replayed.output as { output?: { job?: { jobId?: string } } }).output;
+        expect(output?.job?.jobId, entry.name).toBe(firstOutputs.get(entry.name)?.jobId);
+      }
     }
 
     // A deliberate new request gets a fresh plan and a fresh operation id and final state.
@@ -254,7 +354,10 @@ describe("the built plugin's real-host confirmation and replay evidence", () => 
       expect(committed.ok, `${entry.commit} new: ${committed.message ?? ""}`).toBe(true);
       if (entry.name === "save") {
         expect(existsSync(newPath)).toBe(true);
-        expect((committed.output as { output?: { path?: string } }).output?.path).toBe(newPath);
+        expect(savedRows(newPath)).toEqual(EXPECTED_SAVED_ROWS);
+        const output = (committed.output as { output?: { path?: string; sha256?: string } }).output;
+        expect(output?.path).toBe(newPath);
+        expect(output?.sha256).toBe(sha256Of(newPath));
         expect(effectCount(backend)).toBe(beforeEffects);
         expect(jobIds(backend)).toEqual(beforeJobs);
       } else {
@@ -265,7 +368,7 @@ describe("the built plugin's real-host confirmation and replay evidence", () => 
         expect(JSON.stringify(backend.state), entry.name).not.toBe(beforeState);
       }
     }
-  }, 60_000);
+  }, 90_000);
 
   test("six ask-effect reads, run_query and cancel obey real host questions and declined metered reads submit no job", async () => {
     const workspace = hostWorkspace([{ alias: "work", email: "work@example.test", level: "write" }]);
@@ -293,36 +396,86 @@ describe("the built plugin's real-host confirmation and replay evidence", () => 
     const host = await realHost(workspace, backend, baseOptions(workspace), readRules);
 
     const sql = ORDERS;
-    const inputs: readonly { readonly method: string; readonly input: Record<string, unknown>; readonly sendsJob: boolean }[] = [
-      { method: "query", input: { sql }, sendsJob: true },
-      { method: "profile", input: { project: PROJECT, table: `${PROJECT}.sales.orders` }, sendsJob: true },
-      { method: "table", input: { project: PROJECT, dataset: "sales", table: "orders" }, sendsJob: false },
-      { method: "search", input: { project: PROJECT, query: "orders" }, sendsJob: false },
-      { method: "saved_read", input: { source: "saved", name: "revenue", scope: { queries: ["revenue"] } }, sendsJob: true },
-      { method: "query_read", input: { source: "query", sql, project: PROJECT, location: "US", scope: { sql, project: PROJECT, location: "US" } }, sendsJob: true },
+    const inputs: readonly {
+      readonly label: string;
+      readonly method: string;
+      readonly input: Record<string, unknown>;
+      readonly sendsJob: boolean;
+      readonly verify?: (output: unknown) => void;
+    }[] = [
+      {
+        label: "query",
+        method: "query",
+        input: { sql },
+        sendsJob: true,
+        verify: (output) => expect(output).toMatchObject({ state: "done", bytesBilled: 1048576 }),
+      },
+      { label: "profile", method: "profile", input: { project: PROJECT, table: `${PROJECT}.sales.orders` }, sendsJob: true },
+      {
+        label: "table metadata",
+        method: "table",
+        input: { project: PROJECT, dataset: "sales", table: "orders" },
+        sendsJob: false,
+        verify: (output) => {
+          expect(output).toMatchObject({ type: "TABLE" });
+          expect("partitions" in (output as Record<string, unknown>)).toBe(false);
+        },
+      },
+      {
+        label: "table partitions",
+        method: "table",
+        input: { project: PROJECT, dataset: "sales", table: "orders", partitions: true },
+        sendsJob: true,
+        verify: (output) => {
+          expect(output).toMatchObject({
+            partitions: [
+              { partition: "20261119", rows: 1, bytes: 1024, modified: "2026-11-19T00:00:00.000Z" },
+              { partition: "20261120", rows: 1, bytes: 1024, modified: "2026-11-20T00:00:00.000Z" },
+            ],
+            bytesBilled: 1048576,
+            costBasis: "list-price-estimate",
+          });
+        },
+      },
+      {
+        label: "search",
+        method: "search",
+        input: { project: PROJECT, location: "US", query: "orders" },
+        sendsJob: true,
+        verify: (output) => {
+          // The account's dataset allow fence keeps the search on the allowed dataset view rather than the region view.
+          expect(output).toMatchObject({ via: "dataset", bytesBilled: 10485760, costBasis: "list-price-estimate" });
+          expect((output as { matches?: unknown[] }).matches?.length ?? 0).toBeGreaterThan(0);
+        },
+      },
+      { label: "saved_read", method: "saved_read", input: { source: "saved", name: "revenue", scope: { queries: ["revenue"] } }, sendsJob: true },
+      { label: "query_read", method: "query_read", input: { source: "query", sql, project: PROJECT, location: "US", scope: { sql, project: PROJECT, location: "US" } }, sendsJob: true },
     ];
 
     for (const entry of inputs) {
       const requestsBeforeDeny = providerRequests(backend);
       const jobsBeforeDeny = jobIds(backend);
       const resourcesBeforeDeny = resourceState(backend);
+      const askedBeforeDeny = host.asked.length;
       const denied = await host.call(entry.method, entry.input, "deny");
-      expect(denied.ok, entry.method).toBe(false);
-      expect(denied.code, entry.method).toBe("PERMISSION_DENIED");
-      expect(host.asked.some((ask) => ask.action === `bigquery.${entry.method}` && ask.decision === "deny"), entry.method).toBe(true);
-      expect(providerRequests(backend), `${entry.method} denied request`).toBe(requestsBeforeDeny);
-      expect(jobIds(backend), `${entry.method} denied job`).toEqual(jobsBeforeDeny);
-      expect(resourceState(backend), entry.method).toBe(resourcesBeforeDeny);
+      expect(denied.ok, entry.label).toBe(false);
+      expect(denied.code, entry.label).toBe("PERMISSION_DENIED");
+      expect(host.asked.slice(askedBeforeDeny).some((ask) => ask.action === `bigquery.${entry.method}` && ask.decision === "deny"), entry.label).toBe(true);
+      expect(providerRequests(backend), `${entry.label} denied request`).toBe(requestsBeforeDeny);
+      expect(jobIds(backend), `${entry.label} denied job`).toEqual(jobsBeforeDeny);
+      expect(resourceState(backend), entry.label).toBe(resourcesBeforeDeny);
 
       const jobsBefore = jobIds(backend);
       const resourcesBefore = resourceState(backend);
       const effectsBefore = effectCount(backend);
+      const askedBeforeApprove = host.asked.length;
       const approved = await host.call(entry.method, entry.input, "approve");
-      expect(approved.ok, `${entry.method} approved: ${approved.message ?? ""}`).toBe(true);
-      expect(host.asked.some((ask) => ask.action === `bigquery.${entry.method}` && ask.decision === "approve"), entry.method).toBe(true);
-      expect(resourceState(backend), `${entry.method} approved write`).toBe(resourcesBefore);
-      expect(effectCount(backend), `${entry.method} approved effect`).toBe(effectsBefore);
-      expect(jobIds(backend), `${entry.method} approved job`).toHaveLength(jobsBefore.length + (entry.sendsJob ? 1 : 0));
+      expect(approved.ok, `${entry.label} approved: ${approved.message ?? ""}`).toBe(true);
+      expect(host.asked.slice(askedBeforeApprove).some((ask) => ask.action === `bigquery.${entry.method}` && ask.decision === "approve"), entry.label).toBe(true);
+      expect(resourceState(backend), `${entry.label} approved write`).toBe(resourcesBefore);
+      expect(effectCount(backend), `${entry.label} approved effect`).toBe(effectsBefore);
+      expect(jobIds(backend), `${entry.label} approved job`).toHaveLength(jobsBefore.length + (entry.sendsJob ? 1 : 0));
+      entry.verify?.(approved.output);
     }
 
     const planned = await host.call("plan_query", { sql: RESTRICTED, maxBytes: "2MiB" }, "approve");
@@ -346,9 +499,12 @@ describe("the built plugin's real-host confirmation and replay evidence", () => 
     expect(resourceState(backend)).toBe(resourcesBeforeRun);
     const runRequest = backend.requests.filter((item) => item.method === "POST" && item.url.endsWith("/jobs") && item.dryRun !== true).at(-1);
     expect((runRequest?.body as { configuration?: { query?: { maximumBytesBilled?: string } } } | undefined)?.configuration?.query?.maximumBytesBilled).toBe(String(2 * 2 ** 20));
+    const jobsAfterRun = jobIds(backend);
+    const requestsAfterRun = providerRequests(backend);
     const runReplay = await host.call("run_query", { planId }, "approve");
     expect(runReplay.output).toEqual(runApproved.output);
-    expect(jobIds(backend)).toHaveLength(jobsBeforeRun.length + 1);
+    expect(jobIds(backend)).toEqual(jobsAfterRun);
+    expect(providerRequests(backend)).toBe(requestsAfterRun);
 
     const cancelPlanned = await host.call("plan_cancel", { jobId: CANCEL_JOB }, "approve");
     expect(cancelPlanned.ok, cancelPlanned.message ?? "").toBe(true);
@@ -374,7 +530,7 @@ describe("the built plugin's real-host confirmation and replay evidence", () => 
     expect(cancelReplay.output).toEqual(cancelApproved.output);
     expect(providerRequests(backend)).toBe(requestsAfterCancel);
     expect(backend.state.cancels).toHaveLength(1);
-  }, 60_000);
+  }, 90_000);
 
   test("dynamic account removal updates live accounts, preserves restrictions and keeps cursor bindings separate across restart", async () => {
     const workspace = hostWorkspace([
@@ -392,6 +548,7 @@ describe("the built plugin's real-host confirmation and replay evidence", () => 
     const options = baseOptions(workspace);
     let host = await realHost(workspace, backend, options, rules);
 
+    const askedBeforeAdd = host.asked.length;
     const added = await host.call(
       "accounts_add",
       { alias: "extra", profile: { access: "read", mode: "interactive" }, label: "Extra" },
@@ -399,7 +556,7 @@ describe("the built plugin's real-host confirmation and replay evidence", () => 
     );
     expect(added.ok, added.message ?? "").toBe(true);
     expect((added.output as { alias?: string }).alias).toBe("extra");
-    expect(host.asked.some((ask) => ask.action === "bigquery.accounts_add" && ask.decision === "approve")).toBe(true);
+    expect(host.asked.slice(askedBeforeAdd).some((ask) => ask.action === "bigquery.accounts_add" && ask.decision === "approve")).toBe(true);
 
     const listed = await host.call("accounts_list", {}, "approve");
     expect((listed.output as { accounts: { account: string }[] }).accounts.map((entry) => entry.account).sort()).toEqual(["extra", "work"]);
@@ -425,20 +582,33 @@ describe("the built plugin's real-host confirmation and replay evidence", () => 
     const extraWritePlan = await host.call("plan_export", { sql: EXPORT_SQL, project: PROJECT, location: "US", account: "extra" }, "approve");
     expect(extraWritePlan.ok, extraWritePlan.message ?? "").toBe(true);
     const effectsBefore = effectCount(backend);
+    const jobsBeforeReadOnly = jobIds(backend);
+    const requestsBeforeReadOnly = providerRequests(backend);
     const exportCommit = await host.call("export", { planId: (extraWritePlan.output as { planId: string }).planId }, "approve");
-    expect(exportCommit.ok).toBe(false);
+    expect(exportCommit).toMatchObject({ ok: false, code: "PERMISSION_DENIED" });
+    expect(exportCommit.message).toMatch(/account extra cannot commit changes/i);
+    expect(exportCommit.message).toMatch(/signed in with Read/i);
     expect(effectCount(backend)).toBe(effectsBefore);
+    expect(jobIds(backend)).toEqual(jobsBeforeReadOnly);
+    expect(providerRequests(backend)).toBe(requestsBeforeReadOnly);
+    const fencedSql = `SELECT order_id FROM \`${PROJECT}.other.orders\``;
+    const effectsBeforeFenced = effectCount(backend);
+    const jobsBeforeFenced = jobIds(backend);
     const fenced = await host.call(
       "query_read",
-      { source: "query", sql: `SELECT order_id FROM \`${PROJECT}.other.orders\``, project: PROJECT, location: "US", scope: { sql: `SELECT order_id FROM \`${PROJECT}.other.orders\``, project: PROJECT, location: "US" }, account: "extra" },
+      { source: "query", sql: fencedSql, project: PROJECT, location: "US", scope: { sql: fencedSql, project: PROJECT, location: "US" }, account: "extra" },
       "approve",
     );
-    expect(fenced.ok).toBe(false);
+    expect(fenced).toMatchObject({ ok: false, code: "PERMISSION_DENIED" });
+    expect(fenced.message).toMatch(/`alpha-analytics`\.`other`\.`orders` is outside the account's dataset fence/i);
+    expect(effectCount(backend)).toBe(effectsBeforeFenced);
+    expect(jobIds(backend)).toEqual(jobsBeforeFenced);
 
     // Removing one account leaves its sibling live and refuses the removed account's cursor before any provider call.
+    const askedBeforeRemove = host.asked.length;
     const removed = await host.call("accounts_remove", { alias: "extra" }, "approve");
     expect(removed.ok, removed.message ?? "").toBe(true);
-    expect(host.asked.some((ask) => ask.action === "bigquery.accounts_remove" && ask.decision === "approve")).toBe(true);
+    expect(host.asked.slice(askedBeforeRemove).some((ask) => ask.action === "bigquery.accounts_remove" && ask.decision === "approve")).toBe(true);
     const afterRemove = await host.call("accounts_list", {}, "approve");
     expect((afterRemove.output as { accounts: { account: string }[] }).accounts.map((entry) => entry.account)).toEqual(["work"]);
     const requestsBeforeRemovedRead = providerRequests(backend);
@@ -461,9 +631,11 @@ describe("the built plugin's real-host confirmation and replay evidence", () => 
     const pageEvents = [...p1.events, ...p2.events].map((event) => event.external_id);
     expect(new Set(pageEvents).size).toBe(2);
 
+    const firstHostPid = host.pid;
     await host.close();
     hosts.pop();
     host = await realHost(workspace, backend, options, rules);
+    expect(host.pid).not.toBe(firstHostPid);
     const resumed = await host.call("events_list", { source: "jobs", account: "work", cursor: p2.cursor }, "approve");
     expect(resumed.ok, resumed.message ?? "").toBe(true);
     expect((resumed.output as { events: unknown[] }).events).toEqual([]);

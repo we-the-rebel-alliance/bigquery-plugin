@@ -1,6 +1,8 @@
-// Loads the committed bundle into the real embedded host (the pinned SDK release) with an isolated XDG workspace and
-// a synthetic provider fetch. Permission asks are answered through the host's own permission list and reply APIs, so
-// every test takes the same question a person does.
+// Runs the committed bundle in a fresh child process on the pinned embedded SDK host, with a clean environment,
+// scoped SDK directories under the test workspace, no network fetch and the host's own permission questions answered
+// through permission.list/reply. The parent owns the synthetic BigQuery backend and credentials, so job state is
+// independently readable and each "restart" really starts a new process with fresh module state.
+import { type ChildProcess, fork } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -13,6 +15,7 @@ import type { SyntheticBigQuery } from "./synthetic-bigquery.js";
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const ENTRY = join(REPO, "dist", "index.js");
 const SDK = join(REPO, "node_modules", "@opencode", "sdk", "dist", "index.js");
+const CHILD = fileURLToPath(new URL("./real-host-child.mjs", import.meta.url));
 
 export interface CredentialSpec {
   readonly alias: string;
@@ -22,6 +25,8 @@ export interface CredentialSpec {
 
 export interface HostWorkspace {
   readonly root: string;
+  readonly home: string;
+  readonly tmp: string;
   readonly stateHome: string;
   readonly dataHome: string;
   readonly configHome: string;
@@ -33,11 +38,13 @@ export interface HostWorkspace {
 
 export function hostWorkspace(credentials: readonly CredentialSpec[]): HostWorkspace {
   const root = mkdtempSync(join(tmpdir(), "bigquery-real-host-"));
+  const home = join(root, "home");
+  const tmp = join(root, "tmp");
   const stateHome = join(root, "state");
   const dataHome = join(root, "data");
   const configHome = join(root, "config");
   const cacheHome = join(root, "cache");
-  for (const dir of [root, stateHome, dataHome, configHome, cacheHome]) mkdirSync(dir, { recursive: true });
+  for (const dir of [root, home, tmp, stateHome, dataHome, configHome, cacheHome]) mkdirSync(dir, { recursive: true });
   const keys = new Map<string, DpopKey>();
   const map = new Map<string, CredentialSpec>();
   for (const spec of credentials) {
@@ -48,6 +55,8 @@ export function hostWorkspace(credentials: readonly CredentialSpec[]): HostWorks
   }
   return {
     root,
+    home,
+    tmp,
     stateHome,
     dataHome,
     configHome,
@@ -88,11 +97,16 @@ export interface AskedPermission {
   readonly decision: "approve" | "deny";
 }
 
+export interface CallOptions {
+  /** Drop the RPC reply after the host has accepted and completed the call. */
+  readonly loseReply?: boolean;
+}
+
 export interface RealHost {
-  readonly host: any;
+  readonly pid: number;
   readonly sessionID: string;
   readonly asked: AskedPermission[];
-  call(method: string, input: Record<string, unknown>, decision?: "approve" | "deny"): Promise<HostAnswer>;
+  call(method: string, input: Record<string, unknown>, decision?: "approve" | "deny", options?: CallOptions): Promise<HostAnswer>;
   close(): Promise<void>;
 }
 
@@ -128,186 +142,236 @@ function credentialFor(workspace: HostWorkspace, alias: string) {
   };
 }
 
-const STDIO_ENV = ["XDG_STATE_HOME", "XDG_DATA_HOME", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"] as const;
-
-function setHostEnv(stateHome: string, dataHome: string, configHome: string, cacheHome: string): void {
-  process.env.XDG_STATE_HOME = stateHome;
-  process.env.XDG_DATA_HOME = dataHome;
-  process.env.XDG_CONFIG_HOME = configHome;
-  process.env.XDG_CACHE_HOME = cacheHome;
+function cleanEnvironment(workspace: HostWorkspace): Record<string, string> {
+  return {
+    PATH: process.env.PATH ?? "/usr/local/bin:/usr/bin:/bin",
+    HOME: workspace.home,
+    TMPDIR: workspace.tmp,
+    TMP: workspace.tmp,
+    TEMP: workspace.tmp,
+    LANG: process.env.LANG ?? "C.UTF-8",
+    LC_ALL: process.env.LC_ALL ?? "C.UTF-8",
+    XDG_STATE_HOME: workspace.stateHome,
+    XDG_DATA_HOME: workspace.dataHome,
+    XDG_CONFIG_HOME: workspace.configHome,
+    XDG_CACHE_HOME: workspace.cacheHome,
+    OPENCODE_TEST_HOME: workspace.home,
+    OPENCODE_DISABLE_FREE_MODELS: "true",
+  };
 }
 
-function restoreHostEnv(previous: Record<(typeof STDIO_ENV)[number], string | undefined>): void {
-  for (const key of STDIO_ENV) {
-    if (previous[key] === undefined) delete process.env[key];
-    else process.env[key] = previous[key];
-  }
+interface ErrorDetail {
+  readonly message?: string;
+  readonly code?: string;
+  readonly stack?: string;
 }
 
-let runtimePromise: Promise<{ readonly plugin: { id: string; setup: (context: unknown) => Promise<unknown> | unknown }; readonly sdk: any }> | undefined;
-const runtimeRoot = mkdtempSync(join(tmpdir(), "bigquery-host-runtime-"));
-
-async function runtimeModules() {
-  if (runtimePromise === undefined) {
-    runtimePromise = (async () => {
-      const previous = Object.fromEntries(STDIO_ENV.map((key) => [key, process.env[key]])) as Record<(typeof STDIO_ENV)[number], string | undefined>;
-      const root = runtimeRoot;
-      for (const dir of ["state", "data", "config", "cache"]) mkdirSync(join(root, dir), { recursive: true });
-      setHostEnv(join(root, "state"), join(root, "data"), join(root, "config"), join(root, "cache"));
-      try {
-        const [{ default: plugin }, sdk] = await Promise.all([
-          import(pathToFileURL(ENTRY).href) as Promise<{ default: { id: string; setup: (context: unknown) => Promise<unknown> | unknown } }>,
-          import(pathToFileURL(SDK).href) as Promise<any>,
-        ]);
-        return { plugin, sdk };
-      } finally {
-        restoreHostEnv(previous);
-      }
-    })();
-  }
-  return await runtimePromise;
+function errorText(detail: ErrorDetail | undefined, stderr: string): string {
+  if (detail === undefined) return "the real-host child reported no error detail";
+  const where = stderr.trim() === "" ? "" : `\nchild stderr:\n${stderr.trim()}`;
+  return `${detail.code !== undefined ? `${detail.code}: ` : ""}${detail.message ?? "unknown error"}${where}`;
 }
 
-export function cleanupHostRuntime(): void {
-  rmSync(runtimeRoot, { recursive: true, force: true });
-}
-
-async function untilActive(host: any, directory: string, pluginId: string): Promise<void> {
-  const deadline = Date.now() + 20_000;
-  for (;;) {
-    const listed = await host.plugin.list({ location: { directory } }).catch(() => ({ data: [] }));
-    if (Array.isArray(listed?.data) && listed.data.some((entry: { id?: string }) => entry.id === pluginId)) return;
-    if (Date.now() > deadline) return;
-    await new Promise((resolve) => setTimeout(resolve, 25));
-  }
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
 }
 
 export async function createRealHost(input: HostOptions): Promise<RealHost> {
-  const { plugin, sdk } = await runtimeModules();
-  const previousEnv = Object.fromEntries(STDIO_ENV.map((key) => [key, process.env[key]])) as Record<(typeof STDIO_ENV)[number], string | undefined>;
-  setHostEnv(input.workspace.stateHome, input.workspace.dataHome, input.workspace.configHome, input.workspace.cacheHome);
-  const previousFetch = globalThis.fetch;
-  const pluginId = input.pluginId ?? plugin.id;
-  const wrapper = {
-    id: plugin.id,
-    setup: async (context: unknown) => {
-      const real = context as Record<string, unknown>;
-      const integration = real["integration"] as Record<string, unknown> | undefined;
-      const connection = {
-        async active(integrationID: string) {
-          const alias = aliasOfIntegration(integrationID);
-          return input.workspace.credentials.has(alias) ? { id: `synthetic-conn-${alias}`, type: "credential" } : undefined;
-        },
-        async resolve(connectionValue: unknown) {
-          const id = (connectionValue as { id?: string } | undefined)?.id ?? "";
-          const alias = id.startsWith("synthetic-conn-") ? id.slice("synthetic-conn-".length) : aliasOfIntegration(id);
-          return credentialFor(input.workspace, alias);
-        },
-        async status() {
-          return undefined;
-        },
-      };
-      const integrationProxy =
-        integration === undefined
-          ? undefined
-          : new Proxy(integration, {
-              get(target, field) {
-                if (field === "connection") return connection;
-                const value = Reflect.get(target, field);
-                return typeof value === "function" ? value.bind(target) : value;
-              },
-            });
-      const proxy = new Proxy(real, {
-        get(target, property) {
-          if (property === "options") return input.options;
-          if (property === "integration" && integrationProxy !== undefined) return integrationProxy;
-          return Reflect.get(target, property);
-        },
-      });
-      globalThis.fetch = input.backend.fetch;
-      try {
-        return await plugin.setup(proxy);
-      } finally {
-        globalThis.fetch = previousFetch;
-      }
-    },
-  };
-  const directory = input.workspace.root;
-  const host = await sdk.OpenCode.create({
-    plugins: [wrapper],
-    config: { directory },
-    app: { name: "opencode", version: "2.6.7" },
-    log: { level: "error", emit: () => undefined },
+  const workspace = input.workspace;
+  const child: ChildProcess = fork(CHILD, [ENTRY, SDK], {
+    cwd: workspace.root,
+    env: cleanEnvironment(workspace),
+    execArgv: [],
+    stdio: ["ignore", "ignore", "pipe", "ipc"],
   });
-  const session = await host.sessions.create({
-    location: { directory },
-    agent: "build",
-    permissions: [...(input.sessionRules ?? [])],
+  if (child.pid === undefined) throw new Error("the real-host child did not start with a pid");
+  const pid = child.pid;
+  let stderr = "";
+  child.stderr?.on("data", (chunk) => {
+    stderr = `${stderr}${String(chunk)}`.slice(-8000);
   });
-  await host.sessions.prompt({ sessionID: session.id, text: "activate the real host suite", delivery: "queue" }).catch(() => undefined);
-  await untilActive(host, directory, pluginId);
-  const asked: AskedPermission[] = [];
-  let disposed = false;
 
-  return {
-    host,
-    sessionID: session.id,
-    asked,
-    async call(method, callInput, decision = "approve") {
-      let active = true;
-      const seen = new Set<string>();
-      const loop = (async () => {
-        while (active) {
-          const listed = await host.permission.list({ sessionID: session.id }).catch(() => []);
-          const rows: any[] = Array.isArray(listed) ? listed : Array.isArray(listed?.data) ? listed.data : [];
-          for (const row of rows) {
-            if (typeof row?.id !== "string" || seen.has(row.id)) continue;
-            seen.add(row.id);
-            asked.push({
-              id: row.id,
-              action: typeof row.action === "string" ? row.action : "",
-              resources: Array.isArray(row.resources) ? row.resources.filter((item: unknown): item is string => typeof item === "string") : [],
-              decision,
-            });
-            await host.permission
-              .reply({
-                sessionID: session.id,
-                requestID: row.id,
-                decision: decision === "approve" ? "once" : "reject",
-                ...(decision === "deny" ? { message: "The person declined this call." } : {}),
-              })
-              .catch(() => undefined);
-          }
-          if (active) await new Promise((resolve) => setTimeout(resolve, 2));
+  const asked: AskedPermission[] = [];
+  let nextCall = 0;
+  const pendingCalls = new Map<number, { readonly resolve: (answer: HostAnswer) => void; readonly reject: (error: Error) => void }>();
+
+  let readyResolve!: (value: { readonly sessionID: string }) => void;
+  let readyReject!: (error: Error) => void;
+  const ready = new Promise<{ readonly sessionID: string }>((resolve, reject) => {
+    readyResolve = resolve;
+    readyReject = reject;
+  });
+  let closeResolve!: (value: { readonly ok: boolean; readonly error?: ErrorDetail }) => void;
+  const closed = new Promise<{ readonly ok: boolean; readonly error?: ErrorDetail }>((resolve) => {
+    closeResolve = resolve;
+  });
+  let isReady = false;
+  let closedSettled = false;
+  let closeRequested = false;
+
+  const failPending = (error: Error): void => {
+    if (!isReady) readyReject(error);
+    for (const pending of pendingCalls.values()) pending.reject(error);
+    pendingCalls.clear();
+    if (!closedSettled) {
+      closedSettled = true;
+      closeResolve({ ok: false, error: { message: error.message } });
+    }
+  };
+
+  child.on("error", (error) => {
+    failPending(new Error(`the real-host child failed: ${error.message}${stderr.trim() === "" ? "" : `\nchild stderr:\n${stderr.trim()}`}`));
+  });
+  child.on("exit", (code, signal) => {
+    if (closedSettled) return;
+    const detail = signal ?? code;
+    const error = new Error(
+      `the real-host child exited before ${closeRequested ? "closing" : "completing"} (${String(detail)})${stderr.trim() === "" ? "" : `\nchild stderr:\n${stderr.trim()}`}`,
+    );
+    failPending(error);
+  });
+
+  const send = (message: Record<string, unknown>): void => {
+    if (child.connected !== true) throw new Error(`the real-host child is not connected${stderr.trim() === "" ? "" : `\nchild stderr:\n${stderr.trim()}`}`);
+    child.send(message, (error) => {
+      if (error !== null && error !== undefined) failPending(new Error(`sending to the real-host child failed: ${error.message}`));
+    });
+  };
+
+  const answerParentRequest = async (kind: string, payload: Record<string, unknown>): Promise<unknown> => {
+    if (kind === "fetch") {
+      const url = String(payload["url"] ?? "");
+      const method = String(payload["method"] ?? "GET");
+      const headers = asRecord(payload["headers"]) as Record<string, string>;
+      const body = payload["body"];
+      const response = await input.backend.fetch(url, {
+        method,
+        headers,
+        ...(typeof body === "string" ? { body } : {}),
+      });
+      return {
+        status: response.status,
+        headers: Object.fromEntries(response.headers.entries()),
+        body: await response.text(),
+      };
+    }
+    if (kind === "active") {
+      const alias = aliasOfIntegration(String(payload["integrationID"] ?? ""));
+      return workspace.credentials.has(alias) ? { id: `synthetic-conn-${alias}`, type: "credential" } : null;
+    }
+    if (kind === "resolve") {
+      const connection = asRecord(payload["connection"]);
+      const id = typeof connection["id"] === "string" ? connection["id"] : "";
+      const alias = id.startsWith("synthetic-conn-") ? id.slice("synthetic-conn-".length) : aliasOfIntegration(id);
+      return credentialFor(workspace, alias) ?? null;
+    }
+    throw new Error(`the real-host child asked for an unknown parent request ${JSON.stringify(kind)}`);
+  };
+
+  child.on("message", (message: unknown) => {
+    const record = asRecord(message);
+    const type = record["type"];
+    if (type === "request") {
+      const id = typeof record["id"] === "number" ? record["id"] : -1;
+      const kind = typeof record["kind"] === "string" ? record["kind"] : "";
+      const payload = asRecord(record["payload"]);
+      void (async () => {
+        try {
+          const value = await answerParentRequest(kind, payload);
+          send({ type: "response", id, ok: true, value });
+        } catch (error) {
+          const detail = error instanceof Error ? error : new Error(String(error));
+          send({ type: "response", id, ok: false, error: detail.message });
         }
       })();
-      try {
-        const answer = await host.rpc.call({
-          rpcID: pluginId,
-          method,
-          input: { sessionID: session.id, input: callInput },
-          location: { directory },
+      return;
+    }
+    if (type === "asked") {
+      const entry = asRecord(record["entry"]);
+      asked.push({
+        id: String(entry["id"] ?? ""),
+        action: String(entry["action"] ?? ""),
+        resources: Array.isArray(entry["resources"]) ? entry["resources"].filter((item): item is string => typeof item === "string") : [],
+        decision: entry["decision"] === "deny" ? "deny" : "approve",
+      });
+      return;
+    }
+    if (type === "ready") {
+      isReady = true;
+      readyResolve({ sessionID: String(record["sessionID"] ?? "") });
+      return;
+    }
+    if (type === "init-error") {
+      readyReject(new Error(errorText(asRecord(record["error"]) as ErrorDetail, stderr)));
+      return;
+    }
+    if (type === "call-result") {
+      const id = typeof record["id"] === "number" ? record["id"] : -1;
+      const pending = pendingCalls.get(id);
+      if (pending === undefined) return;
+      pendingCalls.delete(id);
+      if (record["ok"] === true) pending.resolve(asRecord(record["answer"]) as unknown as HostAnswer);
+      else pending.reject(new Error(errorText(asRecord(record["error"]) as ErrorDetail, stderr)));
+      return;
+    }
+    if (type === "closed") {
+      closedSettled = true;
+      closeResolve({
+        ok: record["ok"] === true,
+        ...(record["error"] === undefined ? {} : { error: asRecord(record["error"]) as ErrorDetail }),
+      });
+    }
+  });
+
+  try {
+    send({
+      type: "init",
+      directory: workspace.root,
+      options: input.options,
+      sessionRules: [...(input.sessionRules ?? [])],
+      ...(input.pluginId === undefined ? {} : { pluginId: input.pluginId }),
+    });
+    const started = await ready;
+    let disposed = false;
+    return {
+      pid,
+      sessionID: started.sessionID,
+      asked,
+      async call(method, callInput, decision = "approve", options = {}) {
+        if (disposed) throw new Error("the real host has been closed");
+        const id = ++nextCall;
+        return await new Promise<HostAnswer>((resolve, reject) => {
+          pendingCalls.set(id, { resolve, reject });
+          try {
+            send({
+              type: "call",
+              id,
+              method,
+              input: callInput,
+              decision,
+              loseReply: options.loseReply === true,
+            });
+          } catch (error) {
+            pendingCalls.delete(id);
+            reject(error instanceof Error ? error : new Error(String(error)));
+          }
         });
-        const output = answer !== null && typeof answer === "object" && "output" in answer ? (answer as { output: unknown }).output : answer;
-        return { ok: true, output };
-      } catch (error) {
-        const record = error as { data?: { code?: string; message?: string }; code?: string; message?: string; type?: string };
-        return {
-          ok: false,
-          code: record?.data?.code ?? record?.code ?? (typeof record?.type === "string" ? record.type : "UNAVAILABLE"),
-          message: record?.message ?? String(error),
-        };
-      } finally {
-        active = false;
-        await loop.catch(() => undefined);
-      }
-    },
-    async close() {
-      if (disposed) return;
-      disposed = true;
-      await host.close();
-      restoreHostEnv(previousEnv);
-      globalThis.fetch = previousFetch;
-    },
-  };
+      },
+      async close() {
+        if (disposed) return;
+        disposed = true;
+        closeRequested = true;
+        try {
+          send({ type: "close" });
+          const result = await closed;
+          if (!result.ok) throw new Error(errorText(result.error, stderr));
+        } finally {
+          if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+        }
+      },
+    };
+  } catch (error) {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+    throw error;
+  }
 }
