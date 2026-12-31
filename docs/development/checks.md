@@ -24,7 +24,9 @@ npm run check
 the result; CI builds it again and fails on a diff.
 
 `npm test` runs the tests alone: `test/unit/` against a fake fetch, and `test/host/` against the built bundle in the
-real OpenCode 2.6.7 host. The host test loads `dist/`, so build it first.
+real OpenCode 2.6.7 host. The host test loads `dist/`, so build it first. `test/host/effects.test.ts` drives the built
+bundle through real host questions over a deterministic stateful synthetic BigQuery backend, and checks confirmation,
+replay, restart, metered reads, dynamic account removal and cursor resumption without a real provider.
 
 ## The docs site
 
