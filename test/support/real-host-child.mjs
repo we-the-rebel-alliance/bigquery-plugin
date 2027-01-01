@@ -12,8 +12,10 @@ if (typeof entryPath !== "string" || typeof sdkPath !== "string") {
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const offlineRequests = [];
 const offlineFetch = async (input) => {
   const target = typeof input === "string" ? input : input instanceof URL ? input.href : input instanceof Request ? input.url : String(input);
+  offlineRequests.push(target);
   throw new Error(`the offline real-host SDK refused network access to ${target}`);
 };
 
@@ -56,6 +58,7 @@ let sessionID;
 let pluginId;
 let directory;
 let closing;
+let capturedStorage;
 
 async function activate(message) {
   directory = message.directory;
@@ -72,6 +75,7 @@ async function activate(message) {
     id: plugin.id,
     setup: async (context) => {
       const real = context;
+      if (real.storage !== undefined) capturedStorage = real.storage;
       const integration = real.integration;
       const connection = {
         async active(integrationID) {
@@ -148,7 +152,7 @@ function rpcAnswer(error) {
   return { ok: false, code, message: typeof error?.message === "string" ? error.message : String(error) };
 }
 
-async function invoke(method, input, decision, loseReply) {
+async function invoke(method, input, decision, loseReply, callId, expectedAsk) {
   if (host === undefined || sessionID === undefined) throw new Error("the host is not active");
   let active = true;
   let loopError;
@@ -171,6 +175,18 @@ async function invoke(method, input, decision, loseReply) {
             resources: Array.isArray(row.resources) ? row.resources.filter((item) => typeof item === "string") : [],
             decision,
           };
+          if (expectedAsk !== null && expectedAsk !== undefined) {
+            const action = String(expectedAsk.action ?? "");
+            const resources = Array.isArray(expectedAsk.resources) ? expectedAsk.resources.map((item) => String(item)) : [];
+            if (entry.action !== action || JSON.stringify(entry.resources) !== JSON.stringify(resources)) {
+              throw new Error(
+                `the permission ask ${entry.action} ${JSON.stringify(entry.resources)} does not match the completed call expectation ${action} ${JSON.stringify(resources)}`,
+              );
+            }
+            if (expectedAsk.decision !== undefined && expectedAsk.decision !== decision) {
+              throw new Error(`the permission decision ${decision} does not match the expected decision ${String(expectedAsk.decision)}`);
+            }
+          }
           process.send({ type: "asked", entry });
           await host.permission.reply({
             sessionID,
@@ -178,6 +194,9 @@ async function invoke(method, input, decision, loseReply) {
             decision: decision === "approve" ? "once" : "reject",
             ...(decision === "deny" ? { message: "The person declined this call." } : {}),
           });
+          if (expectedAsk !== null && expectedAsk !== undefined) {
+            process.send({ type: "permission-completed", id: callId, requestID: row.id, action: entry.action, resources: entry.resources, decision });
+          }
         }
         if (active) await sleep(2);
       }
@@ -245,9 +264,28 @@ process.on("message", (message) => {
     return;
   }
   if (message.type === "call") {
-    invoke(message.method, message.input, message.decision, message.loseReply)
+    invoke(message.method, message.input, message.decision, message.loseReply, message.id, message.expectedAsk)
       .then((answer) => process.send({ type: "call-result", id: message.id, ok: true, answer }))
       .catch((error) => process.send({ type: "call-result", id: message.id, ok: false, error: describeError(error) }));
+    return;
+  }
+  if (message.type === "inspect") {
+    const id = message.id;
+    void (async () => {
+      let integrations;
+      let dynamicAccounts;
+      try {
+        integrations = host?.integration?.list === undefined ? null : await host.integration.list({ location: { directory } });
+      } catch (error) {
+        integrations = { error: describeError(error) };
+      }
+      try {
+        dynamicAccounts = capturedStorage === undefined ? null : await capturedStorage.get("accounts.dynamic.v1");
+      } catch (error) {
+        dynamicAccounts = { error: describeError(error) };
+      }
+      process.send({ type: "inspect-result", id, ok: true, value: { offlineRequests: [...offlineRequests], integrations, dynamicAccounts } });
+    })();
     return;
   }
   if (message.type === "close") {
