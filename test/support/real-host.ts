@@ -81,6 +81,7 @@ export interface HostOptions {
   readonly options: Record<string, unknown>;
   readonly sessionRules?: readonly PermissionRule[];
   readonly pluginId?: string;
+  readonly entry?: string | undefined;
 }
 
 export interface HostAnswer {
@@ -100,6 +101,18 @@ export interface AskedPermission {
 export interface CallOptions {
   /** Drop the RPC reply after the host has accepted and completed the call. */
   readonly loseReply?: boolean;
+  /** When set, the child verifies the exact ask before replying and parent dispatch waits for that reply. */
+  readonly expectedAsk?: {
+    readonly action: string;
+    readonly resources: readonly string[];
+    readonly decision?: "approve" | "deny";
+  };
+}
+
+export interface RealHostInspection {
+  readonly offlineRequests: readonly string[];
+  readonly integrations: unknown;
+  readonly dynamicAccounts: unknown;
 }
 
 export interface RealHost {
@@ -107,6 +120,7 @@ export interface RealHost {
   readonly sessionID: string;
   readonly asked: AskedPermission[];
   call(method: string, input: Record<string, unknown>, decision?: "approve" | "deny", options?: CallOptions): Promise<HostAnswer>;
+  inspect(): Promise<RealHostInspection>;
   close(): Promise<void>;
 }
 
@@ -178,7 +192,7 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 export async function createRealHost(input: HostOptions): Promise<RealHost> {
   const workspace = input.workspace;
-  const child: ChildProcess = fork(CHILD, [ENTRY, SDK], {
+  const child: ChildProcess = fork(CHILD, [input.entry ?? ENTRY, SDK], {
     cwd: workspace.root,
     env: cleanEnvironment(workspace),
     execArgv: [],
@@ -193,7 +207,10 @@ export async function createRealHost(input: HostOptions): Promise<RealHost> {
 
   const asked: AskedPermission[] = [];
   let nextCall = 0;
+  let nextInspection = 0;
+  let activeCall: { readonly id: number; expectedAsk?: CallOptions["expectedAsk"]; completed: boolean } | undefined;
   const pendingCalls = new Map<number, { readonly resolve: (answer: HostAnswer) => void; readonly reject: (error: Error) => void }>();
+  const pendingInspections = new Map<number, { readonly resolve: (answer: RealHostInspection) => void; readonly reject: (error: Error) => void }>();
 
   let readyResolve!: (value: { readonly sessionID: string }) => void;
   let readyReject!: (error: Error) => void;
@@ -213,6 +230,8 @@ export async function createRealHost(input: HostOptions): Promise<RealHost> {
     if (!isReady) readyReject(error);
     for (const pending of pendingCalls.values()) pending.reject(error);
     pendingCalls.clear();
+    for (const pending of pendingInspections.values()) pending.reject(error);
+    pendingInspections.clear();
     if (!closedSettled) {
       closedSettled = true;
       closeResolve({ ok: false, error: { message: error.message } });
@@ -240,6 +259,9 @@ export async function createRealHost(input: HostOptions): Promise<RealHost> {
 
   const answerParentRequest = async (kind: string, payload: Record<string, unknown>): Promise<unknown> => {
     if (kind === "fetch") {
+      if (activeCall?.expectedAsk !== undefined && activeCall.completed !== true) {
+        throw new Error(`provider dispatch ${String(payload["method"] ?? "GET")} ${String(payload["url"] ?? "")} happened before the completed permission ask for call ${activeCall.id}`);
+      }
       const url = String(payload["url"] ?? "");
       const method = String(payload["method"] ?? "GET");
       const headers = asRecord(payload["headers"]) as Record<string, string>;
@@ -288,12 +310,26 @@ export async function createRealHost(input: HostOptions): Promise<RealHost> {
     }
     if (type === "asked") {
       const entry = asRecord(record["entry"]);
-      asked.push({
+      const row: AskedPermission = {
         id: String(entry["id"] ?? ""),
         action: String(entry["action"] ?? ""),
         resources: Array.isArray(entry["resources"]) ? entry["resources"].filter((item): item is string => typeof item === "string") : [],
         decision: entry["decision"] === "deny" ? "deny" : "approve",
-      });
+      };
+      asked.push(row);
+      if (activeCall?.expectedAsk !== undefined) {
+        if (row.action !== activeCall.expectedAsk.action || JSON.stringify(row.resources) !== JSON.stringify(activeCall.expectedAsk.resources)) {
+          const pending = pendingCalls.get(activeCall.id);
+          pending?.reject(new Error(`asked ${row.action} ${JSON.stringify(row.resources)} did not match expected ${activeCall.expectedAsk.action} ${JSON.stringify(activeCall.expectedAsk.resources)}`));
+        }
+      }
+      return;
+    }
+    if (type === "permission-completed") {
+      const id = typeof record["id"] === "number" ? record["id"] : -1;
+      if (activeCall?.id === id && activeCall.expectedAsk !== undefined) {
+        activeCall.completed = true;
+      }
       return;
     }
     if (type === "ready") {
@@ -310,8 +346,26 @@ export async function createRealHost(input: HostOptions): Promise<RealHost> {
       const pending = pendingCalls.get(id);
       if (pending === undefined) return;
       pendingCalls.delete(id);
+      if (activeCall?.id === id) activeCall = undefined;
       if (record["ok"] === true) pending.resolve(asRecord(record["answer"]) as unknown as HostAnswer);
       else pending.reject(new Error(errorText(asRecord(record["error"]) as ErrorDetail, stderr)));
+      return;
+    }
+    if (type === "inspect-result") {
+      const id = typeof record["id"] === "number" ? record["id"] : -1;
+      const pending = pendingInspections.get(id);
+      if (pending === undefined) return;
+      pendingInspections.delete(id);
+      if (record["ok"] === true) {
+        const value = asRecord(record["value"]);
+        pending.resolve({
+          offlineRequests: Array.isArray(value["offlineRequests"]) ? value["offlineRequests"].filter((item): item is string => typeof item === "string") : [],
+          integrations: value["integrations"],
+          dynamicAccounts: value["dynamicAccounts"],
+        });
+      } else {
+        pending.reject(new Error(errorText(asRecord(record["error"]) as ErrorDetail, stderr)));
+      }
       return;
     }
     if (type === "closed") {
@@ -340,6 +394,7 @@ export async function createRealHost(input: HostOptions): Promise<RealHost> {
       async call(method, callInput, decision = "approve", options = {}) {
         if (disposed) throw new Error("the real host has been closed");
         const id = ++nextCall;
+        activeCall = { id, ...(options.expectedAsk === undefined ? {} : { expectedAsk: options.expectedAsk }), completed: false };
         return await new Promise<HostAnswer>((resolve, reject) => {
           pendingCalls.set(id, { resolve, reject });
           try {
@@ -350,9 +405,24 @@ export async function createRealHost(input: HostOptions): Promise<RealHost> {
               input: callInput,
               decision,
               loseReply: options.loseReply === true,
+              ...(options.expectedAsk === undefined ? {} : { expectedAsk: options.expectedAsk }),
             });
           } catch (error) {
             pendingCalls.delete(id);
+            if (activeCall?.id === id) activeCall = undefined;
+            reject(error instanceof Error ? error : new Error(String(error)));
+          }
+        });
+      },
+      async inspect() {
+        if (disposed) throw new Error("the real host has been closed");
+        const id = ++nextInspection;
+        return await new Promise<RealHostInspection>((resolve, reject) => {
+          pendingInspections.set(id, { resolve, reject });
+          try {
+            send({ type: "inspect", id });
+          } catch (error) {
+            pendingInspections.delete(id);
             reject(error instanceof Error ? error : new Error(String(error)));
           }
         });
