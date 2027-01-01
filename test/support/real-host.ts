@@ -81,6 +81,7 @@ export interface HostOptions {
   readonly options: Record<string, unknown>;
   readonly sessionRules?: readonly PermissionRule[];
   readonly pluginId?: string;
+  readonly entry?: string | undefined;
 }
 
 export interface HostAnswer {
@@ -102,11 +103,18 @@ export interface CallOptions {
   readonly loseReply?: boolean;
 }
 
+export interface RealHostInspection {
+  readonly offlineRequests: readonly string[];
+  readonly integrations: unknown;
+  readonly dynamicAccounts: unknown;
+}
+
 export interface RealHost {
   readonly pid: number;
   readonly sessionID: string;
   readonly asked: AskedPermission[];
   call(method: string, input: Record<string, unknown>, decision?: "approve" | "deny", options?: CallOptions): Promise<HostAnswer>;
+  inspect(): Promise<RealHostInspection>;
   close(): Promise<void>;
 }
 
@@ -178,7 +186,7 @@ function asRecord(value: unknown): Record<string, unknown> {
 
 export async function createRealHost(input: HostOptions): Promise<RealHost> {
   const workspace = input.workspace;
-  const child: ChildProcess = fork(CHILD, [ENTRY, SDK], {
+  const child: ChildProcess = fork(CHILD, [input.entry ?? ENTRY, SDK], {
     cwd: workspace.root,
     env: cleanEnvironment(workspace),
     execArgv: [],
@@ -193,7 +201,9 @@ export async function createRealHost(input: HostOptions): Promise<RealHost> {
 
   const asked: AskedPermission[] = [];
   let nextCall = 0;
+  let nextInspection = 0;
   const pendingCalls = new Map<number, { readonly resolve: (answer: HostAnswer) => void; readonly reject: (error: Error) => void }>();
+  const pendingInspections = new Map<number, { readonly resolve: (answer: RealHostInspection) => void; readonly reject: (error: Error) => void }>();
 
   let readyResolve!: (value: { readonly sessionID: string }) => void;
   let readyReject!: (error: Error) => void;
@@ -213,6 +223,8 @@ export async function createRealHost(input: HostOptions): Promise<RealHost> {
     if (!isReady) readyReject(error);
     for (const pending of pendingCalls.values()) pending.reject(error);
     pendingCalls.clear();
+    for (const pending of pendingInspections.values()) pending.reject(error);
+    pendingInspections.clear();
     if (!closedSettled) {
       closedSettled = true;
       closeResolve({ ok: false, error: { message: error.message } });
@@ -314,6 +326,23 @@ export async function createRealHost(input: HostOptions): Promise<RealHost> {
       else pending.reject(new Error(errorText(asRecord(record["error"]) as ErrorDetail, stderr)));
       return;
     }
+    if (type === "inspect-result") {
+      const id = typeof record["id"] === "number" ? record["id"] : -1;
+      const pending = pendingInspections.get(id);
+      if (pending === undefined) return;
+      pendingInspections.delete(id);
+      if (record["ok"] === true) {
+        const value = asRecord(record["value"]);
+        pending.resolve({
+          offlineRequests: Array.isArray(value["offlineRequests"]) ? value["offlineRequests"].filter((item): item is string => typeof item === "string") : [],
+          integrations: value["integrations"],
+          dynamicAccounts: value["dynamicAccounts"],
+        });
+      } else {
+        pending.reject(new Error(errorText(asRecord(record["error"]) as ErrorDetail, stderr)));
+      }
+      return;
+    }
     if (type === "closed") {
       closedSettled = true;
       closeResolve({
@@ -353,6 +382,19 @@ export async function createRealHost(input: HostOptions): Promise<RealHost> {
             });
           } catch (error) {
             pendingCalls.delete(id);
+            reject(error instanceof Error ? error : new Error(String(error)));
+          }
+        });
+      },
+      async inspect() {
+        if (disposed) throw new Error("the real host has been closed");
+        const id = ++nextInspection;
+        return await new Promise<RealHostInspection>((resolve, reject) => {
+          pendingInspections.set(id, { resolve, reject });
+          try {
+            send({ type: "inspect", id });
+          } catch (error) {
+            pendingInspections.delete(id);
             reject(error instanceof Error ? error : new Error(String(error)));
           }
         });

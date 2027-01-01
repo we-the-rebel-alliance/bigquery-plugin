@@ -12,8 +12,10 @@ if (typeof entryPath !== "string" || typeof sdkPath !== "string") {
 }
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const offlineRequests = [];
 const offlineFetch = async (input) => {
   const target = typeof input === "string" ? input : input instanceof URL ? input.href : input instanceof Request ? input.url : String(input);
+  offlineRequests.push(target);
   throw new Error(`the offline real-host SDK refused network access to ${target}`);
 };
 
@@ -56,6 +58,7 @@ let sessionID;
 let pluginId;
 let directory;
 let closing;
+let capturedStorage;
 
 async function activate(message) {
   directory = message.directory;
@@ -72,6 +75,7 @@ async function activate(message) {
     id: plugin.id,
     setup: async (context) => {
       const real = context;
+      if (real.storage !== undefined) capturedStorage = real.storage;
       const integration = real.integration;
       const connection = {
         async active(integrationID) {
@@ -248,6 +252,25 @@ process.on("message", (message) => {
     invoke(message.method, message.input, message.decision, message.loseReply)
       .then((answer) => process.send({ type: "call-result", id: message.id, ok: true, answer }))
       .catch((error) => process.send({ type: "call-result", id: message.id, ok: false, error: describeError(error) }));
+    return;
+  }
+  if (message.type === "inspect") {
+    const id = message.id;
+    void (async () => {
+      let integrations;
+      let dynamicAccounts;
+      try {
+        integrations = host?.integration?.list === undefined ? null : await host.integration.list({ location: { directory } });
+      } catch (error) {
+        integrations = { error: describeError(error) };
+      }
+      try {
+        dynamicAccounts = capturedStorage === undefined ? null : await capturedStorage.get("accounts.dynamic.v1");
+      } catch (error) {
+        dynamicAccounts = { error: describeError(error) };
+      }
+      process.send({ type: "inspect-result", id, ok: true, value: { offlineRequests: [...offlineRequests], integrations, dynamicAccounts } });
+    })();
     return;
   }
   if (message.type === "close") {

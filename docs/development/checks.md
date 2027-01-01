@@ -28,6 +28,37 @@ real OpenCode 2.6.7 host. The host test loads `dist/`, so build it first. `test/
 bundle through real host questions over a deterministic stateful synthetic BigQuery backend, and checks confirmation,
 replay, restart, metered reads, dynamic account removal and cursor resumption without a real provider.
 
+## The programmatic synthetic provider fixture
+
+`test/conformance/synthetic-fixture.ts` builds a trusted programmatic `syntheticProviderFixture` for the pinned
+`@we-the-rebel-alliance/plugin-contract` 0.8.3 surface. It exports `createFixture(factory = syntheticProviderFixture)` so
+a caller and a separate conformance run can share the same trusted fixture identity, captures an immutable reference
+before invoking the supplied factory, and checks the returned plugin identity, accounts, state, inputs and expected
+effects against it. The fixture models two independent synthetic accounts (`work` and `personal`) over the BigQuery REST
+v2 transport, with exact positive inputs for the source, read, plan and account methods, explicit complete before/after
+state transitions for every provider-backed mutation (`write`, `export`, `share`, `delete`, `admin`, `cancel` and
+`run_query`), strict request validation before dispatch, and ordered attempts recorded separately from applied effects.
+
+`test/unit/synthetic-fixture.test.ts` drives the adapter directly and checks exact transport responses, refusals,
+explicit nulls, time filters, sibling isolation and complete state transitions. `test/host/synthetic-fixture.test.ts`
+packs the tarball, byte-checks its `dist/index.js`, and loads it in the pinned OpenCode 2.6.7 embedded host with
+model-free activation (`resume: false`), no model fetch, and no network fallback outside the synthetic transport. It
+covers all eight action previews and commits, fresh permission questions for each call, explicit decline, approved
+commit and zero-dispatch replay, local save-file and revoke results, the six sources, the ask-rule reads, `run_query`,
+dynamic account addition/removal against persisted storage and integrations, and durable events cursors across restarts
+including continuation after the final cursor.
+
+The fixture does not fake provider effects for local writes: `save`, `revoke`, `accounts_add` and `accounts_remove` are
+checked against real host file, auth, storage and integration state. Revocation is proved to block the revoked alias
+and keep its sibling active in the running host; the fixture does not claim host credential-store deletion on restart.
+Newer-kit `options`, `status` and `localAccountChanges` controls are accepted only when supplied through the overload
+and never supply permissions or authority. Pinned contract 0.8.3 does not provide this plugin a usable interactive
+sign-in record or DPoP key from a synthetic fixture credential, and its generic T1 direct-mutation probe treats those
+local writes as provider effects. Passing plugin options such as `savedQueries`, `resultsDir` and `allowedRoots` to a
+generic conformance run also needs newer-kit option support. The focused tests therefore do not run the old generic
+worker or `plugin-kit check`; those generic conformance checks still need shared host support and are not claimed by
+this fixture. No live BigQuery, Google, account, credential, model or release qualification is involved.
+
 ## The docs site
 
 ```sh
